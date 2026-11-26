@@ -20,7 +20,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { Modal } from '../components/Modal';
-import { apiFetch } from '../api';
+import { apiFetch, resolveMediaUrl } from '../api';
 
 export const ProvidersView = ({
   providers = [],
@@ -250,7 +250,10 @@ export const ProvidersView = ({
                       <strong>Proprietor:</strong> {p.name}
                     </div>
                     <div style={{ fontSize: '11px', color: '#16a34a', fontWeight: 600, marginTop: '1px' }}>
-                      {p.primaryCategory || 'Land Preparation & Tillage'}
+                      {(Array.isArray(p.serviceCategories) && p.serviceCategories.length > 0
+                        ? p.serviceCategories
+                        : [p.primaryCategory || 'Land Preparation & Tillage']
+                      ).join(' • ')}
                     </div>
                   </td>
                   <td>
@@ -462,8 +465,28 @@ export const ProvidersView = ({
                 </div>
               </div>
               <div>
-                <span style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block' }}>Primary Category</span>
-                <span style={{ fontWeight: 600, color: '#16a34a' }}>{reviewProvider.primaryCategory || 'Land Preparation & Tillage'}</span>
+                <span style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block' }}>Registered Service Categories</span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '3px' }}>
+                  {(Array.isArray(reviewProvider.serviceCategories) && reviewProvider.serviceCategories.length > 0
+                    ? reviewProvider.serviceCategories
+                    : [reviewProvider.primaryCategory || 'Land Preparation & Tillage']
+                  ).map((cat, idx) => (
+                    <span
+                      key={idx}
+                      style={{
+                        fontWeight: 600,
+                        fontSize: '11px',
+                        color: '#16a34a',
+                        backgroundColor: '#f0fdf4',
+                        border: '1px solid #bbf7d0',
+                        padding: '2px 8px',
+                        borderRadius: '12px',
+                      }}
+                    >
+                      {cat}
+                    </span>
+                  ))}
+                </div>
               </div>
               <div>
                 <span style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block' }}>Operational Coverage</span>
@@ -557,7 +580,13 @@ export const ProvidersView = ({
                           {doc.title || doc.type?.replace(/_/g, ' ').toUpperCase()}
                         </div>
                         <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                          Type: <strong style={{ textTransform: 'capitalize' }}>{doc.type?.replace(/_/g, ' ')}</strong> • Uploaded:{' '}
+                          Type: <strong style={{ textTransform: 'capitalize' }}>{doc.type?.replace(/_/g, ' ')}</strong>
+                          {doc.categoryName ? (
+                            <>
+                              {' '}• Service: <strong style={{ color: '#16a34a' }}>{doc.categoryName}</strong>
+                            </>
+                          ) : null}{' '}
+                          • Uploaded:{' '}
                           {doc.uploadedAt ? new Date(doc.uploadedAt).toLocaleDateString() : 'Recent'}
                         </div>
                       </div>
@@ -569,7 +598,7 @@ export const ProvidersView = ({
 
                         {doc.fileUrl && (
                           <a
-                            href={doc.fileUrl}
+                            href={resolveMediaUrl(doc.fileUrl)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="btn btn-secondary btn-sm"

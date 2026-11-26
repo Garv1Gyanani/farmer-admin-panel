@@ -22,6 +22,8 @@ import {
   XCircle,
   Building,
   X,
+  FileText,
+  ExternalLink,
 } from 'lucide-react';
 import { ServiceModal } from '../components/ServiceModal';
 import { apiFetch, resolveMediaUrl } from '../api';
@@ -780,6 +782,77 @@ export const ServicesView = ({
                     </span>
                   </div>
                 </div>
+
+                {/* Provider Attached Supporting Documents */}
+                {Array.isArray(s.supportingDocuments) && s.supportingDocuments.length > 0 && (
+                  <div
+                    style={{
+                      backgroundColor: '#f8fafc',
+                      border: '1px solid var(--border-light)',
+                      borderRadius: '10px',
+                      padding: '10px 12px',
+                      marginBottom: '14px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        color: 'var(--text-primary)',
+                        marginBottom: '8px',
+                      }}
+                    >
+                      <FileText size={13} color="var(--primary)" />
+                      <span>Attached Service Documents ({s.supportingDocuments.length})</span>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      {s.supportingDocuments.map((doc, dIdx) => {
+                        const docUrl = resolveMediaUrl(doc.fileUrl);
+                        return (
+                          <div
+                            key={dIdx}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '8px',
+                              padding: '6px 8px',
+                              backgroundColor: '#ffffff',
+                              borderRadius: '6px',
+                              border: '1px solid var(--border-light)',
+                            }}
+                          >
+                            <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                              {doc.title || 'Supporting Document'}
+                            </span>
+                            {docUrl && (
+                              <a
+                                href={docUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  fontSize: '11.5px',
+                                  fontWeight: 700,
+                                  color: 'var(--primary)',
+                                  textDecoration: 'none',
+                                }}
+                              >
+                                <ExternalLink size={12} />
+                                View
+                              </a>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Provider Submission Approval Review Banner */}
                 {s.approvalStatus === 'pending' && (

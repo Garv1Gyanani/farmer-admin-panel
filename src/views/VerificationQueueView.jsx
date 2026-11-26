@@ -523,8 +523,13 @@ export const VerificationQueueView = ({ queueData, agents = [], onProcessVerific
                     <strong>{selectedUser.enterpriseName || 'N/A'}</strong>
                   </div>
                   <div>
-                    <span style={{ color: 'var(--text-muted)', display: 'block' }}>Primary Category:</span>
-                    <strong>{selectedUser.primaryCategory || 'Harvesting & Mechanization'}</strong>
+                    <span style={{ color: 'var(--text-muted)', display: 'block' }}>Registered Categories:</span>
+                    <strong>
+                      {(Array.isArray(selectedUser.serviceCategories) && selectedUser.serviceCategories.length > 0
+                        ? selectedUser.serviceCategories
+                        : [selectedUser.primaryCategory || 'Harvesting & Mechanization']
+                      ).join(', ')}
+                    </strong>
                   </div>
                   <div>
                     <span style={{ color: 'var(--text-muted)', display: 'block' }}>Operational Radius:</span>
@@ -830,6 +835,11 @@ export const VerificationQueueView = ({ queueData, agents = [], onProcessVerific
                             </div>
                             <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
                               Status: <span style={{ textTransform: 'capitalize', fontWeight: 600 }}>{doc.status || 'Pending'}</span>
+                              {doc.categoryName ? (
+                                <>
+                                  {' '}• Service: <strong style={{ color: '#16a34a' }}>{doc.categoryName}</strong>
+                                </>
+                              ) : null}
                               {doc.uploadedAt ? ` • Uploaded: ${new Date(doc.uploadedAt).toLocaleDateString()}` : ''}
                             </div>
                           </div>
