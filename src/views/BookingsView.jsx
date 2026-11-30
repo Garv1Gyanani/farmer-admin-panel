@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   CalendarCheck,
   Search,
@@ -32,6 +32,23 @@ export const BookingsView = ({ bookings = [], providers = [], onRefreshData }) =
   const [selectedProviderId, setSelectedProviderId] = useState('');
   const [isAssigning, setIsAssigning] = useState(false);
   const [assignFeedback, setAssignFeedback] = useState('');
+  const [liveTrackingInfo, setLiveTrackingInfo] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!selectedBooking?._id) {
+      setLiveTrackingInfo(null);
+      return;
+    }
+    apiFetch(`/api/bookings/${selectedBooking._id}/tracking`)
+      .then((res) => {
+        if (active && res?.success) setLiveTrackingInfo(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selectedBooking?._id]);
 
   const openAssignModal = (booking) => {
     setAssignTarget(booking);
@@ -563,6 +580,32 @@ export const BookingsView = ({ bookings = [], providers = [], onRefreshData }) =
                   <div>
                     <span style={{ color: 'var(--text-muted)' }}>Escrow Release Trigger:</span>{' '}
                     <strong>Start OTP Verification + Digital Signoff</strong>
+                  </div>
+                  <div style={{ marginTop: '4px', paddingTop: '6px', borderTop: '1px dashed var(--border)' }}>
+                    <span style={{ color: 'var(--text-muted)' }}>Live GPS Tracking:</span>{' '}
+                    {liveTrackingInfo?.trackingWindowOpen ? (
+                      <strong style={{ color: '#047857' }}>
+                        🛰️ Active
+                        {liveTrackingInfo.liveTracking?.etaMinutes != null
+                          ? ` • ETA ${liveTrackingInfo.liveTracking.etaMinutes} mins`
+                          : ''}
+                        {liveTrackingInfo.liveTracking?.distanceKm != null
+                          ? ` (${liveTrackingInfo.liveTracking.distanceKm} km)`
+                          : ''}
+                      </strong>
+                    ) : (
+                      <strong style={{ color: '#b45309' }}>
+                        ⏳ Starts 1 hr before slot
+                        {liveTrackingInfo?.trackingStartsAt
+                          ? ` (${new Date(liveTrackingInfo.trackingStartsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`
+                          : ''}
+                      </strong>
+                    )}
+                    {liveTrackingInfo?.liveTracking?.updatedAt && liveTrackingInfo?.trackingWindowOpen && (
+                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                        Last GPS sync: {new Date(liveTrackingInfo.liveTracking.updatedAt).toLocaleTimeString()}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

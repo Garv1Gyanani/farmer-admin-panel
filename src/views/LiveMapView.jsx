@@ -14,7 +14,8 @@ import {
   Radio,
   ExternalLink,
 } from 'lucide-react';
-import { apiFetch } from '../api';
+import { io } from 'socket.io-client';
+import { apiFetch, API_BASE_URL } from '../api';
 
 export const LiveMapView = ({ bookings = [], providers = [] }) => {
   const mapRef = useRef(null);
@@ -23,6 +24,7 @@ export const LiveMapView = ({ bookings = [], providers = [] }) => {
   const [mapError, setMapError] = useState(false);
   const [demandClusters, setDemandClusters] = useState([]);
   const [selectedCluster, setSelectedCluster] = useState(null);
+  const [liveBookingLocations, setLiveBookingLocations] = useState({});
   const [transitFrom, setTransitFrom] = useState('Nabha Base');
   const [transitTo, setTransitTo] = useState('Samrala Farm');
   const [transitResult, setTransitResult] = useState(null);
@@ -43,6 +45,49 @@ export const LiveMapView = ({ bookings = [], providers = [] }) => {
 
   useEffect(() => {
     fetchDemand();
+  }, []);
+
+  // Seed & subscribe to live GPS coordinates for active bookings via Socket.IO
+  useEffect(() => {
+    const initial = {};
+    (bookings || []).forEach((b) => {
+      if (
+        (b.status === 'assigned' || b.status === 'in_progress') &&
+        b.liveTracking?.latitude &&
+        b.liveTracking?.longitude
+      ) {
+        initial[b._id] = {
+          bookingId: b._id,
+          bookingNumber: b.bookingNumber,
+          status: b.status,
+          latitude: b.liveTracking.latitude,
+          longitude: b.liveTracking.longitude,
+          distanceKm: b.liveTracking.distanceKm ?? null,
+          etaMinutes: b.liveTracking.etaMinutes ?? null,
+          updatedAt: b.liveTracking.updatedAt || b.updatedAt,
+          providerName: b.providerId?.name || 'Assigned Operator',
+        };
+      }
+    });
+    setLiveBookingLocations((prev) => ({ ...initial, ...prev }));
+  }, [bookings]);
+
+  useEffect(() => {
+    const socket = io(API_BASE_URL, { transports: ['websocket', 'polling'] });
+    socket.emit('join_role', 'admin');
+    socket.on('machinery_location_changed', (payload) => {
+      if (!payload?.bookingId || payload.latitude == null || payload.longitude == null) return;
+      setLiveBookingLocations((prev) => ({
+        ...prev,
+        [payload.bookingId]: {
+          ...(prev[payload.bookingId] || {}),
+          ...payload,
+        },
+      }));
+    });
+    return () => {
+      socket.disconnect();
+    };
   }, []);
 
   // Safe check if Google Maps JS SDK is fully ready
@@ -255,6 +300,40 @@ export const LiveMapView = ({ bookings = [], providers = [] }) => {
           markers.push(marker);
         });
       }
+
+      // 3. Active Bookings Live GPS Markers (Real-time Socket.IO movement)
+      if (activeLayer === 'all' || activeLayer === 'fleet') {
+        Object.values(liveBookingLocations).forEach((loc) => {
+          if (!Number.isFinite(Number(loc.latitude)) || !Number.isFinite(Number(loc.longitude))) return;
+          const marker = new window.google.maps.Marker({
+            position: { lat: Number(loc.latitude), lng: Number(loc.longitude) },
+            map: googleMap,
+            title: `${loc.bookingNumber || 'Booking'} Live GPS`,
+            icon: {
+              path: window.google.maps.SymbolPath.CIRCLE,
+              scale: 9,
+              fillColor: loc.status === 'in_progress' ? '#16A34A' : '#2563EB',
+              fillOpacity: 1,
+              strokeWeight: 2,
+              strokeColor: '#FFFFFF',
+            },
+          });
+          marker.addListener('click', () => {
+            const etaText = loc.etaMinutes != null ? `${loc.etaMinutes} mins` : 'Live';
+            const distText = loc.distanceKm != null ? `${loc.distanceKm} km` : '';
+            infoWindow.setContent(`
+              <div style="padding: 10px; font-family: Inter, sans-serif;">
+                <h4 style="margin: 0 0 6px 0; font-size: 14px; color: #02200C;">🛰️ ${loc.bookingNumber || loc.bookingId} (${loc.status === 'in_progress' ? 'In Progress' : 'En Route'})</h4>
+                <p style="margin: 0 0 4px 0; font-size: 12px; color: #374151;"><strong>Operator:</strong> ${loc.providerName || 'Assigned Operator'}</p>
+                <p style="margin: 0 0 4px 0; font-size: 12px; color: #16A34A;"><strong>ETA:</strong> ${etaText} ${distText ? `• ${distText}` : ''}</p>
+                <p style="margin: 0; font-size: 11px; color: #6B7280;">Updated: ${loc.updatedAt ? new Date(loc.updatedAt).toLocaleTimeString() : 'Just now'}</p>
+              </div>
+            `);
+            infoWindow.open(googleMap, marker);
+          });
+          markers.push(marker);
+        });
+      }
     } catch (err) {
       console.warn('Error placing markers:', err);
     }
@@ -264,7 +343,7 @@ export const LiveMapView = ({ bookings = [], providers = [] }) => {
         if (m && m.setMap) m.setMap(null);
       });
     };
-  }, [googleMap, demandClusters, providers, activeLayer]);
+  }, [googleMap, demandClusters, providers, activeLayer, liveBookingLocations]);
 
   // Calculate Distance Route via Backend Maps Service
   const handleCalculateTransit = async () => {
