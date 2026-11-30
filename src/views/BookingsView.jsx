@@ -623,7 +623,7 @@ export const BookingsView = ({ bookings = [], providers = [], onRefreshData }) =
                 <div>
                   <div style={{ color: 'var(--text-muted)', fontSize: '11px' }}>UNIT RATE</div>
                   <div style={{ fontWeight: 700 }}>
-                    ₹{selectedBooking.pricing?.unitPrice || 120}/acre
+                    ₹{selectedBooking.pricing?.unitPrice || 120}/{selectedBooking.serviceId?.pricingModel === 'per_acre' ? 'acre' : selectedBooking.serviceId?.pricingModel === 'flat' ? 'job' : 'hr'}
                   </div>
                 </div>
                 <div>
