@@ -396,6 +396,8 @@ const AdminApp = () => {
         return 'Grower & Farm Directory';
       case 'agents':
         return 'Field Agent & Coverage Network';
+      case 'referrals':
+        return 'Field Agent Referral Analytics';
       case 'providers':
         return 'Service Provider Management & Fleets';
       case 'bookings':
@@ -489,6 +491,11 @@ const AdminApp = () => {
               agents={agents}
               onToggleUserStatus={handleToggleUserStatus}
               onRefreshData={fetchAllData}
+              onViewAgentReferrals={(agent) => {
+                if (agent?._id) {
+                  navigateTo(`/referrals/agent/${agent._id}`);
+                }
+              }}
             />
           )}
 
@@ -499,6 +506,12 @@ const AdminApp = () => {
               commissions={commissions}
               bookings={bookings}
               onRefreshParent={fetchAllData}
+              initialAgentId={
+                route.subAction === 'agent' && route.targetId ? route.targetId : 'all'
+              }
+              onSelectAgentFilter={(agentId) =>
+                navigateTo(agentId && agentId !== 'all' ? `/referrals/agent/${agentId}` : '/referrals')
+              }
             />
           )}
 

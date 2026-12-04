@@ -26,6 +26,8 @@ export const ReferralsView = ({
   commissions = [],
   bookings = [],
   onRefreshParent,
+  initialAgentId = 'all',
+  onSelectAgentFilter,
 }) => {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState({
@@ -44,26 +46,43 @@ export const ReferralsView = ({
   });
 
   const [activeTab, setActiveTab] = useState('all'); // 'all', 'pending', 'active', 'rejected'
-  const [selectedAgent, setSelectedAgent] = useState('all');
+  const [selectedAgent, setSelectedAgent] = useState(initialAgentId || 'all');
   const [searchQuery, setSearchQuery] = useState('');
   const [processingId, setProcessingId] = useState(null);
   const [feedbackMsg, setFeedbackMsg] = useState(null);
+
+  useEffect(() => {
+    setSelectedAgent(initialAgentId || 'all');
+  }, [initialAgentId]);
+
+  const handleAgentFilterChange = (agentId) => {
+    const next = agentId || 'all';
+    setSelectedAgent(next);
+    if (onSelectAgentFilter) {
+      onSelectAgentFilter(next);
+    }
+  };
 
   const buildFallbackData = () => {
     const allReferred = (farmers || []).filter(
       (f) => f.referredBy || f.referredByAgentId
     );
 
-    let filtered = allReferred;
+    let scopedReferred = allReferred;
     if (selectedAgent && selectedAgent !== 'all') {
-      filtered = filtered.filter((f) => {
+      const targetAgent = (agents || []).find(
+        (a) => a._id === selectedAgent || a.agentCode === selectedAgent
+      );
+      scopedReferred = scopedReferred.filter((f) => {
         const aId = f.referredByAgentId?._id || f.referredByAgentId;
-        const matched = (agents || []).find(
-          (a) => a._id === aId || a.agentCode === selectedAgent || a._id === selectedAgent
+        return (
+          aId === selectedAgent ||
+          (targetAgent && (aId === targetAgent._id || f.referredBy === targetAgent.agentCode))
         );
-        return aId === selectedAgent || (matched && matched._id === selectedAgent);
       });
     }
+
+    let filtered = scopedReferred;
 
     if (activeTab === 'pending') {
       filtered = filtered.filter((f) => f.status === 'pending_verification' || f.kycStatus === 'pending');
@@ -84,23 +103,27 @@ export const ReferralsView = ({
       );
     }
 
-    const totalReferrals = allReferred.length;
-    const pendingApprovals = allReferred.filter(
+    const totalReferrals = scopedReferred.length;
+    const pendingApprovals = scopedReferred.filter(
       (f) => f.status === 'pending_verification' || f.kycStatus === 'pending'
     ).length;
-    const activeApproved = allReferred.filter(
+    const activeApproved = scopedReferred.filter(
       (f) => f.status === 'active' || f.kycStatus === 'approved'
     ).length;
-    const rejectedCount = allReferred.filter(
+    const rejectedCount = scopedReferred.filter(
       (f) => f.status === 'rejected' || f.kycStatus === 'rejected'
     ).length;
 
-    const totalCommissionsEarned = (commissions || []).reduce(
+    const scopedCommissions =
+      selectedAgent && selectedAgent !== 'all'
+        ? (commissions || []).filter((c) => (c.agentId?._id || c.agentId) === selectedAgent)
+        : commissions || [];
+    const totalCommissionsEarned = scopedCommissions.reduce(
       (acc, c) => acc + (c.commissionAmount || c.amount || 0),
       0
     );
 
-    const referredFarmerIds = allReferred.map((f) => f._id);
+    const referredFarmerIds = scopedReferred.map((f) => f._id);
     const refBookings = (bookings || []).filter((b) =>
       referredFarmerIds.includes(b.farmerId?._id || b.farmerId)
     );
@@ -110,7 +133,12 @@ export const ReferralsView = ({
       0
     );
 
-    const agentStats = (agents || []).map((agent) => {
+    const scopedAgents =
+      selectedAgent && selectedAgent !== 'all'
+        ? (agents || []).filter((a) => a._id === selectedAgent)
+        : agents || [];
+
+    const agentStats = scopedAgents.map((agent) => {
       const agentFarmers = allReferred.filter((f) => {
         const aId = f.referredByAgentId?._id || f.referredByAgentId;
         return (
@@ -293,6 +321,11 @@ export const ReferralsView = ({
   const agentStats = data.agentStats || [];
   const referrals = data.referrals || [];
   const agentList = data.agents?.length > 0 ? data.agents : (agents || []);
+  const activeAgentObj =
+    selectedAgent !== 'all'
+      ? agentList.find((ag) => ag._id === selectedAgent) ||
+        (agents || []).find((ag) => ag._id === selectedAgent)
+      : null;
 
   return (
     <div className="view-container">
@@ -317,6 +350,41 @@ export const ReferralsView = ({
           Refresh
         </button>
       </div>
+
+      {selectedAgent !== 'all' && (
+        <div
+          style={{
+            marginBottom: '20px',
+            padding: '12px 16px',
+            borderRadius: '10px',
+            backgroundColor: 'rgba(16, 185, 129, 0.08)',
+            border: '1px solid rgba(16, 185, 129, 0.25)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px' }}>
+            <UserCheck size={18} style={{ color: 'var(--primary)' }} />
+            <span>
+              Filtered by Field Agent:{' '}
+              <strong>{activeAgentObj?.name || 'Selected Agent'}</strong>
+              {activeAgentObj?.agentCode ? ` (${activeAgentObj.agentCode})` : ''} —{' '}
+              <strong>{summary.totalReferrals || 0}</strong>{' '}
+              {(summary.totalReferrals || 0) === 1 ? 'referral' : 'referrals'} found
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleAgentFilterChange('all')}
+            className="btn btn-secondary btn-sm"
+          >
+            View All Agents
+          </button>
+        </div>
+      )}
 
       {feedbackMsg && (
         <div
@@ -427,17 +495,31 @@ export const ReferralsView = ({
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
-          {agentStats.slice(0, 4).map((agent, index) => (
+          {agentStats.slice(0, 4).map((agent, index) => {
+            const isSelectedCard = selectedAgent === agent.agentId;
+            return (
             <div
               key={agent.agentId}
+              onClick={() => handleAgentFilterChange(isSelectedCard ? 'all' : agent.agentId)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleAgentFilterChange(isSelectedCard ? 'all' : agent.agentId);
+                }
+              }}
+              title={isSelectedCard ? 'Click to show all agents' : `Filter referrals by ${agent.name}`}
               style={{
                 backgroundColor: 'var(--surface-card)',
                 borderRadius: '12px',
                 padding: '16px',
-                border: '1px solid var(--border-light)',
+                border: isSelectedCard ? '1.5px solid var(--primary)' : '1px solid var(--border-light)',
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
+                cursor: 'pointer',
+                transition: 'border-color 0.15s ease',
               }}
             >
               <div>
@@ -496,7 +578,8 @@ export const ReferralsView = ({
                 <strong style={{ color: 'var(--primary)' }}>₹{agent.commissionsEarned.toLocaleString()}</strong>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -547,7 +630,7 @@ export const ReferralsView = ({
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
             <select
               value={selectedAgent}
-              onChange={(e) => setSelectedAgent(e.target.value)}
+              onChange={(e) => handleAgentFilterChange(e.target.value)}
               style={{
                 padding: '8px 12px',
                 borderRadius: '8px',

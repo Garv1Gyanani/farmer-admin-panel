@@ -32,7 +32,12 @@ const REGIONAL_LOCATIONS = {
   'Amritsar': ['Ajnala', 'Majitha', 'Baba Bakala'],
 };
 
-export const AgentsView = ({ agents = [], onToggleUserStatus, onRefreshData }) => {
+export const AgentsView = ({
+  agents = [],
+  onToggleUserStatus,
+  onRefreshData,
+  onViewAgentReferrals,
+}) => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedAgent, setSelectedAgent] = useState(null);
@@ -405,10 +410,29 @@ export const AgentsView = ({ agents = [], onToggleUserStatus, onRefreshData }) =
                     </div>
                   </td>
                   <td>
-                    <div style={{ fontWeight: 700 }}>{a.totalReferredFarmers} Farmers</div>
-                    <div style={{ fontSize: '11px', color: '#16a34a' }}>
-                      {a.activeFarmersCount} Active Growers
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onViewAgentReferrals?.(a)}
+                      title={`View referrals made by ${a.name}`}
+                      style={{
+                        background: 'rgba(22, 163, 74, 0.06)',
+                        border: '1px solid rgba(22, 163, 74, 0.2)',
+                        borderRadius: '8px',
+                        padding: '6px 10px',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                        width: '100%',
+                        transition: 'background-color 0.15s ease',
+                      }}
+                    >
+                      <div style={{ fontWeight: 700, color: '#111827', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                        <span>{a.totalReferredFarmers} Farmers</span>
+                        <span style={{ fontSize: '11px', color: '#16a34a', fontWeight: 600 }}>View →</span>
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#16a34a' }}>
+                        {a.activeFarmersCount} Active Growers
+                      </div>
+                    </button>
                   </td>
                   <td>
                     <div style={{ fontWeight: 700, color: '#1b5e20', fontSize: '14px' }}>
@@ -450,6 +474,14 @@ export const AgentsView = ({ agents = [], onToggleUserStatus, onRefreshData }) =
                   </td>
                   <td>
                     <div style={{ display: 'flex', gap: '6px' }}>
+                      <button
+                        onClick={() => onViewAgentReferrals?.(a)}
+                        className="btn btn-secondary btn-sm"
+                        title="View Referred Farmers & Analytics"
+                      >
+                        <Users size={13} />
+                        <span>Referrals</span>
+                      </button>
                       <button
                         onClick={() => setSelectedAgent(a)}
                         className="btn btn-secondary btn-sm"
@@ -501,9 +533,22 @@ export const AgentsView = ({ agents = [], onToggleUserStatus, onRefreshData }) =
           title={`Agent Dossier — ${selectedAgent.name} (${selectedAgent.agentCode})`}
           maxWidth="640px"
           footer={
-            <button onClick={() => setSelectedAgent(null)} className="btn btn-secondary">
-              Close
-            </button>
+            <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', gap: '10px' }}>
+              <button
+                onClick={() => {
+                  const target = selectedAgent;
+                  setSelectedAgent(null);
+                  onViewAgentReferrals?.(target);
+                }}
+                className="btn btn-primary"
+              >
+                <Users size={15} />
+                <span>View Referrals ({selectedAgent?.totalReferredFarmers || 0})</span>
+              </button>
+              <button onClick={() => setSelectedAgent(null)} className="btn btn-secondary">
+                Close
+              </button>
+            </div>
           }
         >
           <div>
