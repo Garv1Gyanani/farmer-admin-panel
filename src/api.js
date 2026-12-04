@@ -47,7 +47,10 @@ export const apiFetch = async (endpoint, options = {}) => {
       removeAuthToken();
       window.dispatchEvent(new Event('auth:logout'));
     }
-    throw new Error(data?.message || `API request failed (${response.status})`);
+    const err = new Error(data?.message || `API request failed (${response.status})`);
+    err.status = response.status;
+    err.data = data;
+    throw err;
   }
 
   return data;

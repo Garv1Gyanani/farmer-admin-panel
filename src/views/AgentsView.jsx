@@ -14,6 +14,7 @@ import {
   Edit2,
   UserPlus,
   X,
+  AlertTriangle,
 } from 'lucide-react';
 import { Modal } from '../components/Modal';
 import { GooglePlacesAutocomplete } from '../components/GooglePlacesAutocomplete';
@@ -49,12 +50,13 @@ export const AgentsView = ({
   const [quickVillageInput, setQuickVillageInput] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [villageSearchInput, setVillageSearchInput] = useState('');
+  const [villageConflictPrompt, setVillageConflictPrompt] = useState(null);
 
   const [agentForm, setAgentForm] = useState({
     name: '',
     phone: '',
     email: '',
-    villages: 'Amber Tehsil, Jaipur Rural',
+    villages: '',
     district: 'Jaipur',
     kycStatus: 'approved',
     status: 'active',
@@ -69,24 +71,66 @@ export const AgentsView = ({
   ).sort();
 
   const currentVillagesList = agentForm.villages
-    ? agentForm.villages.split(',').map((v) => v.trim()).filter(Boolean)
+    ? agentForm.villages.split(',').map((v) => v.trim()).filter(Boolean).slice(0, 1)
     : [];
+
+  const findVillageOwner = (villageName, excludeAgentId = null) => {
+    const target = (villageName || '').trim().toLowerCase();
+    if (!target) return null;
+    for (const ag of agents) {
+      if (excludeAgentId && String(ag._id) === String(excludeAgentId)) continue;
+      const matchedCluster = (ag.coverageClusters || []).find(
+        (c) => (c.villageName || '').trim().toLowerCase() === target
+      );
+      if (matchedCluster) {
+        return {
+          villageName: matchedCluster.villageName,
+          agent: ag,
+        };
+      }
+    }
+    return null;
+  };
 
   const handleAddVillage = (villageName) => {
     const trimmed = villageName.trim();
     if (!trimmed) return;
-    if (!currentVillagesList.some((v) => v.toLowerCase() === trimmed.toLowerCase())) {
-      const updated = [...currentVillagesList, trimmed].join(', ');
-      setAgentForm({ ...agentForm, villages: updated });
+
+    const excludeId = isEditModalOpen && selectedAgent ? selectedAgent._id : null;
+    const owner = findVillageOwner(trimmed, excludeId);
+    if (owner) {
+      setVillageConflictPrompt({
+        villageName: owner.villageName,
+        existingAgent: owner.agent,
+        mode: 'form',
+        targetAgent: excludeId ? selectedAgent : null,
+      });
+      setVillageSearchInput('');
+      return;
     }
+
+    if (currentVillagesList.some((v) => v.toLowerCase() === trimmed.toLowerCase())) {
+      setVillageSearchInput('');
+      return;
+    }
+
+    if (currentVillagesList.length >= 1) {
+      if (
+        !window.confirm(
+          `Strict One-Agent-One-Village policy: Replace currently selected village "${currentVillagesList[0]}" with "${trimmed}"?`
+        )
+      ) {
+        setVillageSearchInput('');
+        return;
+      }
+    }
+
+    setAgentForm({ ...agentForm, villages: trimmed });
     setVillageSearchInput('');
   };
 
-  const handleRemoveVillage = (villageName) => {
-    const updated = currentVillagesList
-      .filter((v) => v.toLowerCase() !== villageName.toLowerCase())
-      .join(', ');
-    setAgentForm({ ...agentForm, villages: updated });
+  const handleRemoveVillage = () => {
+    setAgentForm({ ...agentForm, villages: '' });
   };
 
   // Dynamic suggested villages based on chosen district & DB records
@@ -112,7 +156,7 @@ export const AgentsView = ({
       name: '',
       phone: '',
       email: '',
-      villages: 'Amber Tehsil, Jaipur Rural',
+      villages: '',
       district: 'Jaipur',
       kycStatus: 'approved',
       status: 'active',
@@ -127,7 +171,7 @@ export const AgentsView = ({
       name: a.name,
       phone: a.phone,
       email: a.email || '',
-      villages: a.coverageClusters?.map((c) => c.villageName).join(', ') || 'Amber Tehsil, Jaipur Rural',
+      villages: a.coverageClusters?.[0]?.villageName || '',
       district: a.coverageClusters?.[0]?.district || 'Jaipur',
       kycStatus: a.kycStatus || 'approved',
       status: a.status || 'active',
@@ -139,10 +183,7 @@ export const AgentsView = ({
     e.preventDefault();
     setIsProcessing(true);
     try {
-      const villageList = (Array.isArray(agentForm.villages)
-        ? agentForm.villages
-        : agentForm.villages.split(',')
-      ).map((v) => v.trim()).filter(Boolean);
+      const villageList = currentVillagesList;
 
       await apiFetch('/api/admin/agents', {
         method: 'POST',
@@ -158,7 +199,16 @@ export const AgentsView = ({
       setIsOnboardModalOpen(false);
       if (onRefreshData) await onRefreshData();
     } catch (err) {
-      alert(`Onboard failed: ${err.message}`);
+      if (err.data?.code === 'VILLAGE_ALREADY_ASSIGNED' && err.data?.conflict?.agent) {
+        setVillageConflictPrompt({
+          villageName: err.data.conflict.villageName,
+          existingAgent: err.data.conflict.agent,
+          mode: 'onboard_submit',
+          targetAgent: null,
+        });
+      } else {
+        alert(`Onboard failed: ${err.message}`);
+      }
     } finally {
       setIsProcessing(false);
     }
@@ -169,10 +219,7 @@ export const AgentsView = ({
     if (!selectedAgent) return;
     setIsProcessing(true);
     try {
-      const villageList = (Array.isArray(agentForm.villages)
-        ? agentForm.villages
-        : agentForm.villages.split(',')
-      ).map((v) => v.trim()).filter(Boolean);
+      const villageList = currentVillagesList;
 
       await apiFetch(`/api/admin/agents/${selectedAgent._id}`, {
         method: 'PUT',
@@ -189,7 +236,16 @@ export const AgentsView = ({
       setIsEditModalOpen(false);
       if (onRefreshData) await onRefreshData();
     } catch (err) {
-      alert(`Update failed: ${err.message}`);
+      if (err.data?.code === 'VILLAGE_ALREADY_ASSIGNED' && err.data?.conflict?.agent) {
+        setVillageConflictPrompt({
+          villageName: err.data.conflict.villageName,
+          existingAgent: err.data.conflict.agent,
+          mode: 'edit_submit',
+          targetAgent: selectedAgent,
+        });
+      } else {
+        alert(`Update failed: ${err.message}`);
+      }
     } finally {
       setIsProcessing(false);
     }
@@ -203,7 +259,28 @@ export const AgentsView = ({
       alert(`Village "${trimmed}" is already assigned to ${agent.name}.`);
       return;
     }
-    const updatedList = [...existingVillages, trimmed];
+
+    const owner = findVillageOwner(trimmed, agent._id);
+    if (owner) {
+      setVillageConflictPrompt({
+        villageName: owner.villageName,
+        existingAgent: owner.agent,
+        mode: 'quick',
+        targetAgent: agent,
+      });
+      return;
+    }
+
+    if (
+      existingVillages.length >= 1 &&
+      !window.confirm(
+        `One-Agent-One-Village policy: Replace ${agent.name}'s current village "${existingVillages[0]}" with "${trimmed}"?`
+      )
+    ) {
+      return;
+    }
+
+    const updatedList = [trimmed];
     setIsProcessing(true);
     try {
       await apiFetch(`/api/admin/agents/${agent._id}`, {
@@ -214,14 +291,131 @@ export const AgentsView = ({
         }),
       });
       const updatedClusters = [
-        ...(agent.coverageClusters || []),
-        { _id: `temp-${Date.now()}`, villageName: trimmed, district: agent.coverageClusters?.[0]?.district || 'Jaipur', isVisited: false, farmerCount: 0 },
+        {
+          _id: `temp-${Date.now()}`,
+          villageName: trimmed,
+          district: agent.coverageClusters?.[0]?.district || 'Jaipur',
+          isVisited: false,
+          farmerCount: 0,
+        },
       ];
       setSelectedAgent({ ...agent, coverageClusters: updatedClusters });
       setQuickVillageInput('');
       if (onRefreshData) await onRefreshData();
     } catch (err) {
-      alert(`Failed to allocate area: ${err.message}`);
+      if (err.data?.code === 'VILLAGE_ALREADY_ASSIGNED' && err.data?.conflict?.agent) {
+        setVillageConflictPrompt({
+          villageName: err.data.conflict.villageName,
+          existingAgent: err.data.conflict.agent,
+          mode: 'quick',
+          targetAgent: agent,
+        });
+      } else {
+        alert(`Failed to allocate area: ${err.message}`);
+      }
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleRemoveFromExistingAgentOnly = async () => {
+    if (!villageConflictPrompt) return;
+    const { villageName, existingAgent } = villageConflictPrompt;
+    setIsProcessing(true);
+    try {
+      const remaining = (existingAgent.coverageClusters || [])
+        .map((c) => c.villageName)
+        .filter((v) => v.trim().toLowerCase() !== villageName.trim().toLowerCase());
+      await apiFetch(`/api/admin/agents/${existingAgent._id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ villages: remaining }),
+      });
+      setVillageConflictPrompt(null);
+      if (onRefreshData) await onRefreshData();
+    } catch (err) {
+      alert(`Failed to remove village from ${existingAgent.name}: ${err.message}`);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleReassignConflictVillage = async () => {
+    if (!villageConflictPrompt) return;
+    const { villageName, existingAgent, mode, targetAgent } = villageConflictPrompt;
+    setIsProcessing(true);
+    try {
+      if (mode === 'form') {
+        const remaining = (existingAgent.coverageClusters || [])
+          .map((c) => c.villageName)
+          .filter((v) => v.trim().toLowerCase() !== villageName.trim().toLowerCase());
+        await apiFetch(`/api/admin/agents/${existingAgent._id}`, {
+          method: 'PUT',
+          body: JSON.stringify({ villages: remaining }),
+        });
+        setAgentForm((prev) => ({ ...prev, villages: villageName }));
+        setVillageConflictPrompt(null);
+        if (onRefreshData) await onRefreshData();
+      } else if (mode === 'quick' && targetAgent) {
+        const districtName = targetAgent.coverageClusters?.[0]?.district || agentForm.district || 'Jaipur';
+        await apiFetch(`/api/admin/agents/${targetAgent._id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            villages: [villageName],
+            district: districtName,
+            reassignFromAgent: true,
+          }),
+        });
+        setSelectedAgent({
+          ...targetAgent,
+          coverageClusters: [
+            {
+              _id: `temp-${Date.now()}`,
+              villageName,
+              district: districtName,
+              isVisited: false,
+              farmerCount: 0,
+            },
+          ],
+        });
+        setQuickVillageInput('');
+        setVillageConflictPrompt(null);
+        if (onRefreshData) await onRefreshData();
+      } else if (mode === 'onboard_submit') {
+        await apiFetch('/api/admin/agents', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: agentForm.name,
+            phone: agentForm.phone,
+            email: agentForm.email,
+            villages: [villageName],
+            district: agentForm.district,
+            kycStatus: agentForm.kycStatus,
+            reassignFromAgent: true,
+          }),
+        });
+        setVillageConflictPrompt(null);
+        setIsOnboardModalOpen(false);
+        if (onRefreshData) await onRefreshData();
+      } else if (mode === 'edit_submit' && targetAgent) {
+        await apiFetch(`/api/admin/agents/${targetAgent._id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: agentForm.name,
+            phone: agentForm.phone,
+            email: agentForm.email,
+            status: agentForm.status,
+            kycStatus: agentForm.kycStatus,
+            villages: [villageName],
+            district: agentForm.district,
+            reassignFromAgent: true,
+          }),
+        });
+        setVillageConflictPrompt(null);
+        setIsEditModalOpen(false);
+        if (onRefreshData) await onRefreshData();
+      }
+    } catch (err) {
+      alert(`Failed to reassign village: ${err.message}`);
     } finally {
       setIsProcessing(false);
     }
@@ -356,7 +550,7 @@ export const AgentsView = ({
               <tr>
                 <th>Agent Code & Name</th>
                 <th>Phone</th>
-                <th>Coverage Clusters</th>
+                <th>Assigned Village</th>
                 <th>Referred Farmers</th>
                 <th>Available Comm.</th>
                 <th>Pending / Vested</th>
@@ -390,24 +584,27 @@ export const AgentsView = ({
                     <span style={{ fontFamily: 'var(--font-mono)' }}>{a.phone}</span>
                   </td>
                   <td>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12.5px' }}>
-                        <MapPin size={13} color="#16a34a" />
-                        <span>{a.coverageClusters?.length || 0} Villages</span>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12.5px' }}>
+                        <MapPin size={13} color={a.coverageClusters?.[0]?.villageName ? '#16a34a' : '#94a3b8'} />
+                        <span style={{ fontWeight: a.coverageClusters?.[0]?.villageName ? 700 : 500, color: a.coverageClusters?.[0]?.villageName ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+                          {a.coverageClusters?.[0]?.villageName || 'Unassigned'}
+                        </span>
                       </div>
                       <button
                         onClick={() => setSelectedAgent(a)}
                         className="btn btn-ghost btn-sm"
                         style={{ padding: '2px 6px', fontSize: '11px', color: '#16a34a', fontWeight: 600 }}
-                        title="Add more villages / areas"
+                        title="Assign or change village"
                       >
-                        + Add Area
+                        {a.coverageClusters?.[0]?.villageName ? 'Change' : '+ Assign'}
                       </button>
                     </div>
-                    <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                      {a.coverageClusters?.map((c) => c.villageName).slice(0, 2).join(', ')}
-                      {(a.coverageClusters?.length || 0) > 2 ? '...' : ''}
-                    </div>
+                    {a.coverageClusters?.[0]?.district && (
+                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                        District: {a.coverageClusters[0].district}
+                      </div>
+                    )}
                   </td>
                   <td>
                     <button
@@ -631,7 +828,7 @@ export const AgentsView = ({
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                 <h4 style={{ fontSize: '14px', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <MapPin size={16} color="#16a34a" />
-                  <span>Assigned Territory Villages ({selectedAgent.coverageClusters?.length || 0})</span>
+                  <span>Assigned Village (One Agent = One Village)</span>
                 </h4>
                 <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
                   District: <strong>{selectedAgent.coverageClusters?.[0]?.district || 'Jaipur'}</strong>
@@ -639,6 +836,11 @@ export const AgentsView = ({
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {(!selectedAgent.coverageClusters || selectedAgent.coverageClusters.length === 0) && (
+                  <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', padding: '12px', borderRadius: '8px', border: '1px dashed var(--border-color)', backgroundColor: '#fafafa' }}>
+                    No village currently assigned to {selectedAgent.name}. Use the allocator below to assign one exclusive village.
+                  </div>
+                )}
                 {selectedAgent.coverageClusters?.map((c) => (
                   <div
                     key={c._id || c.villageName}
@@ -692,7 +894,11 @@ export const AgentsView = ({
               <div style={{ marginTop: '14px', padding: '12px', background: '#f0fdf4', borderRadius: '10px', border: '1px dashed #86efac' }}>
                 <div style={{ fontSize: '12px', fontWeight: 700, color: '#166534', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <Plus size={14} color="#16a34a" />
-                  <span>Assign More Areas / Villages to {selectedAgent.name}</span>
+                  <span>
+                    {selectedAgent.coverageClusters?.length > 0
+                      ? `Change Assigned Village for ${selectedAgent.name}`
+                      : `Assign Exclusive Village to ${selectedAgent.name}`}
+                  </span>
                 </div>
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
                   <div style={{ flex: 1 }}>
@@ -785,7 +991,7 @@ export const AgentsView = ({
 
           <div>
             <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
-              Assigned Territory Villages
+              Assigned Village (One Agent = One Village) *
             </label>
 
             {/* Selected village chips */}
@@ -840,7 +1046,7 @@ export const AgentsView = ({
               ))}
               {currentVillagesList.length === 0 && (
                 <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                  No villages selected yet. Search or click suggestions below.
+                  No village selected yet. Select 1 exclusive village below.
                 </span>
               )}
             </div>
@@ -880,36 +1086,41 @@ export const AgentsView = ({
                   Quick add suggestions for <strong>{agentForm.district}</strong>:
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                  {matchingSuggestions.map((sugg) => (
+                  {matchingSuggestions.map((sugg) => {
+                    const takenBy = findVillageOwner(sugg, isEditModalOpen ? selectedAgent?._id : null);
+                    return (
                     <button
                       key={sugg}
                       type="button"
                       onClick={() => handleAddVillage(sugg)}
+                      title={takenBy ? `Assigned to ${takenBy.agent.name} (${takenBy.agent.agentCode}) — click to inspect or reassign` : `Assign ${sugg}`}
                       style={{
-                        background: '#ffffff',
-                        border: '1px solid #cbd5e1',
+                        background: takenBy ? '#fffbeb' : '#ffffff',
+                        border: takenBy ? '1px solid #fcd34d' : '1px solid #cbd5e1',
                         borderRadius: '12px',
                         padding: '3px 9px',
                         fontSize: '11px',
                         cursor: 'pointer',
-                        color: 'var(--text-secondary)',
+                        color: takenBy ? '#b45309' : 'var(--text-secondary)',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '4px',
                         transition: 'all 0.15s ease',
                       }}
                       onMouseEnter={(e) => {
-                        e.currentTarget.style.borderColor = '#16a34a';
-                        e.currentTarget.style.color = '#16a34a';
+                        e.currentTarget.style.borderColor = takenBy ? '#d97706' : '#16a34a';
+                        e.currentTarget.style.color = takenBy ? '#92400e' : '#16a34a';
                       }}
                       onMouseLeave={(e) => {
-                        e.currentTarget.style.borderColor = '#cbd5e1';
-                        e.currentTarget.style.color = 'var(--text-secondary)';
+                        e.currentTarget.style.borderColor = takenBy ? '#fcd34d' : '#cbd5e1';
+                        e.currentTarget.style.color = takenBy ? '#b45309' : 'var(--text-secondary)';
                       }}
                     >
                       <Plus size={11} /> {sugg}
+                      {takenBy && <span style={{ fontSize: '10px', opacity: 0.85 }}>({takenBy.agent.name})</span>}
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -991,7 +1202,7 @@ export const AgentsView = ({
 
           <div>
             <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
-              Assigned Territory Villages
+              Assigned Village (One Agent = One Village) *
             </label>
 
             {/* Selected village chips */}
@@ -1046,7 +1257,7 @@ export const AgentsView = ({
               ))}
               {currentVillagesList.length === 0 && (
                 <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                  No villages selected yet. Search or click suggestions below.
+                  No village selected yet. Select 1 exclusive village below.
                 </span>
               )}
             </div>
@@ -1086,36 +1297,41 @@ export const AgentsView = ({
                   Quick add suggestions for <strong>{agentForm.district}</strong>:
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                  {matchingSuggestions.map((sugg) => (
+                  {matchingSuggestions.map((sugg) => {
+                    const takenBy = findVillageOwner(sugg, isEditModalOpen ? selectedAgent?._id : null);
+                    return (
                     <button
                       key={sugg}
                       type="button"
                       onClick={() => handleAddVillage(sugg)}
+                      title={takenBy ? `Assigned to ${takenBy.agent.name} (${takenBy.agent.agentCode}) — click to inspect or reassign` : `Assign ${sugg}`}
                       style={{
-                        background: '#ffffff',
-                        border: '1px solid #cbd5e1',
+                        background: takenBy ? '#fffbeb' : '#ffffff',
+                        border: takenBy ? '1px solid #fcd34d' : '1px solid #cbd5e1',
                         borderRadius: '12px',
                         padding: '3px 9px',
                         fontSize: '11px',
                         cursor: 'pointer',
-                        color: 'var(--text-secondary)',
+                        color: takenBy ? '#b45309' : 'var(--text-secondary)',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '4px',
                         transition: 'all 0.15s ease',
                       }}
                       onMouseEnter={(e) => {
-                        e.currentTarget.style.borderColor = '#16a34a';
-                        e.currentTarget.style.color = '#16a34a';
+                        e.currentTarget.style.borderColor = takenBy ? '#d97706' : '#16a34a';
+                        e.currentTarget.style.color = takenBy ? '#92400e' : '#16a34a';
                       }}
                       onMouseLeave={(e) => {
-                        e.currentTarget.style.borderColor = '#cbd5e1';
-                        e.currentTarget.style.color = 'var(--text-secondary)';
+                        e.currentTarget.style.borderColor = takenBy ? '#fcd34d' : '#cbd5e1';
+                        e.currentTarget.style.color = takenBy ? '#b45309' : 'var(--text-secondary)';
                       }}
                     >
                       <Plus size={11} /> {sugg}
+                      {takenBy && <span style={{ fontSize: '10px', opacity: 0.85 }}>({takenBy.agent.name})</span>}
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1210,6 +1426,133 @@ export const AgentsView = ({
           </div>
         </form>
       </Modal>
+
+      {/* Village Already Assigned Conflict Modal */}
+      {villageConflictPrompt && (
+        <Modal
+          isOpen={true}
+          onClose={() => !isProcessing && setVillageConflictPrompt(null)}
+          title="Village Already Assigned"
+          footer={
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', width: '100%', gap: '8px' }}>
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={() => setVillageConflictPrompt(null)}
+                className="btn btn-secondary"
+              >
+                Cancel
+              </button>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                <button
+                  type="button"
+                  disabled={isProcessing}
+                  onClick={handleRemoveFromExistingAgentOnly}
+                  className="btn btn-secondary"
+                  style={{ borderColor: '#f59e0b', color: '#b45309' }}
+                >
+                  Remove from {villageConflictPrompt.existingAgent?.name}
+                </button>
+                <button
+                  type="button"
+                  disabled={isProcessing}
+                  onClick={handleReassignConflictVillage}
+                  className="btn btn-primary"
+                >
+                  {isProcessing
+                    ? 'Updating...'
+                    : `Remove & Assign${
+                        villageConflictPrompt.targetAgent?.name
+                          ? ` to ${villageConflictPrompt.targetAgent.name}`
+                          : agentForm.name
+                          ? ` to ${agentForm.name}`
+                          : ' Here'
+                      }`}
+                </button>
+              </div>
+            </div>
+          }
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '10px',
+                padding: '12px 14px',
+                borderRadius: '10px',
+                backgroundColor: '#fffbeb',
+                border: '1px solid #fcd34d',
+                color: '#92400e',
+                fontSize: '13px',
+              }}
+            >
+              <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: '2px', color: '#d97706' }} />
+              <div>
+                <strong>"{villageConflictPrompt.villageName}"</strong> is already assigned under the{' '}
+                <strong>One Agent = One Village</strong> policy. You can remove it from the current agent or transfer it directly below.
+              </div>
+            </div>
+
+            <div
+              style={{
+                padding: '14px',
+                borderRadius: '10px',
+                border: '1px solid var(--border-light)',
+                backgroundColor: 'var(--surface-container)',
+              }}
+            >
+              <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '8px' }}>
+                Currently Assigned Agent Details
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+                <div>
+                  <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--text-primary)' }}>
+                    {villageConflictPrompt.existingAgent?.name}
+                  </div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
+                    {villageConflictPrompt.existingAgent?.agentCode || 'AG-N/A'} • {villageConflictPrompt.existingAgent?.phone}
+                  </div>
+                </div>
+                <span className={`status-pill ${villageConflictPrompt.existingAgent?.status || 'active'}`}>
+                  {villageConflictPrompt.existingAgent?.status || 'active'}
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px', fontSize: '12.5px' }}>
+                <div>
+                  <span style={{ color: 'var(--text-muted)' }}>Assigned Village: </span>
+                  <strong>
+                    {villageConflictPrompt.existingAgent?.coverageClusters?.map((c) => c.villageName).join(', ') ||
+                      villageConflictPrompt.villageName}
+                  </strong>
+                </div>
+                <div>
+                  <span style={{ color: 'var(--text-muted)' }}>District: </span>
+                  <strong>{villageConflictPrompt.existingAgent?.coverageClusters?.[0]?.district || 'N/A'}</strong>
+                </div>
+                <div>
+                  <span style={{ color: 'var(--text-muted)' }}>Referred Farmers: </span>
+                  <strong>{villageConflictPrompt.existingAgent?.totalReferredFarmers || 0}</strong>
+                </div>
+                <div>
+                  <span style={{ color: 'var(--text-muted)' }}>KYC Status: </span>
+                  <strong style={{ textTransform: 'capitalize' }}>
+                    {villageConflictPrompt.existingAgent?.kycStatus || 'pending'}
+                  </strong>
+                </div>
+                {villageConflictPrompt.existingAgent?.email && (
+                  <div style={{ gridColumn: '1 / -1' }}>
+                    <span style={{ color: 'var(--text-muted)' }}>Email: </span>
+                    <strong>{villageConflictPrompt.existingAgent.email}</strong>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };

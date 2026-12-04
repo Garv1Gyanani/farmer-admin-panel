@@ -16,6 +16,7 @@ import { ServicesView } from './views/ServicesView';
 import { CategoriesView } from './views/CategoriesView';
 import { NotificationsView } from './views/NotificationsView';
 import { ReferralsView } from './views/ReferralsView';
+import { RoleAnalyticsView } from './views/RoleAnalyticsView';
 import { AuditLogsView } from './views/AuditLogsView';
 import { SettingsView } from './views/SettingsView';
 import { LiveMapView } from './views/LiveMapView';
@@ -23,6 +24,7 @@ import { AdminProfileModal } from './components/AdminProfileModal';
 
 const VALID_VIEWS = new Set([
   'dashboard',
+  'role_analytics',
   'live_map',
   'verification',
   'farmers',
@@ -390,6 +392,8 @@ const AdminApp = () => {
         return 'Geospatial Radar & Live Fleet Operations';
       case 'dashboard':
         return 'Operational Command & Radar';
+      case 'role_analytics':
+        return 'Cross-Role Analytics & Insights';
       case 'verification':
         return 'Verification & KYC Queue';
       case 'farmers':
@@ -512,6 +516,26 @@ const AdminApp = () => {
               onSelectAgentFilter={(agentId) =>
                 navigateTo(agentId && agentId !== 'all' ? `/referrals/agent/${agentId}` : '/referrals')
               }
+            />
+          )}
+
+          {currentView === 'role_analytics' && (
+            <RoleAnalyticsView
+              initialRole={
+                ['overview', 'farmers', 'agents', 'providers'].includes(route.subAction)
+                  ? route.subAction
+                  : 'overview'
+              }
+              onSelectRole={(roleKey) =>
+                navigateTo(roleKey && roleKey !== 'overview' ? `/role_analytics/${roleKey}` : '/role_analytics')
+              }
+              onNavigate={navigateTo}
+              farmers={farmers}
+              agents={agents}
+              providers={providers}
+              bookings={bookings}
+              commissions={commissions}
+              payouts={payouts}
             />
           )}
 

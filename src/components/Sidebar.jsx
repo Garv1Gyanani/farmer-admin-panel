@@ -15,6 +15,7 @@ import {
   Compass,
   FolderTree,
   Bell,
+  BarChart3,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -31,6 +32,7 @@ export const Sidebar = ({
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard & Operations', icon: LayoutDashboard },
+    { id: 'role_analytics', label: 'Role Analytics', icon: BarChart3 },
     { id: 'live_map', label: 'Live Map & Radar', icon: Compass },
     {
       id: 'verification',
