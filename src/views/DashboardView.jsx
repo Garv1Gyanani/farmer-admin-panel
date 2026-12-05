@@ -439,44 +439,59 @@ export const DashboardView = ({ data, onNavigate }) => {
           </div>
 
           {/* Revenue Distribution */}
-          <div className="card revenue-flow-card">
-            <div className="card-header">
-              <div className="card-title">
-                <span>Revenue Flow Distribution</span>
-              </div>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '13px' }}>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Fleet Operators (85%)</span>
-                  <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>₹{(financials.providerPayouts || 0).toLocaleString()}</span>
-                </div>
-                <div style={{ height: '7px', background: '#f1f5f9', borderRadius: '4px', overflow: 'hidden' }}>
-                  <div style={{ height: '100%', width: '85%', background: '#10b981', borderRadius: '4px' }}></div>
-                </div>
-              </div>
+          {(() => {
+            const provCommPct = Number.isFinite(Number(financials.providerCommissionPercent))
+              ? Number(financials.providerCommissionPercent)
+              : 15;
+            const provPayoutPct = Number.isFinite(Number(financials.providerPayoutPercent))
+              ? Number(financials.providerPayoutPercent)
+              : Math.max(0, 100 - provCommPct);
+            const agentCommPct = Number.isFinite(Number(financials.agentCommissionPercent))
+              ? Number(financials.agentCommissionPercent)
+              : Math.min(provCommPct, 10);
+            const platformMarginPct = Math.max(0, Number((provCommPct - agentCommPct).toFixed(2)));
 
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Field Agents Commission (10%)</span>
-                  <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>₹{(financials.agentCommissions || 0).toLocaleString()}</span>
+            return (
+              <div className="card revenue-flow-card">
+                <div className="card-header">
+                  <div className="card-title">
+                    <span>Revenue Flow Distribution (Commission: {provCommPct}%)</span>
+                  </div>
                 </div>
-                <div style={{ height: '7px', background: '#f1f5f9', borderRadius: '4px', overflow: 'hidden' }}>
-                  <div style={{ height: '100%', width: '10%', background: '#f59e0b', borderRadius: '4px' }}></div>
-                </div>
-              </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '13px' }}>
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                      <span style={{ color: 'var(--text-secondary)' }}>Fleet Operators ({provPayoutPct}%)</span>
+                      <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>₹{(financials.providerPayouts || 0).toLocaleString()}</span>
+                    </div>
+                    <div style={{ height: '7px', background: '#f1f5f9', borderRadius: '4px', overflow: 'hidden' }}>
+                      <div style={{ height: '100%', width: `${provPayoutPct}%`, background: '#10b981', borderRadius: '4px' }}></div>
+                    </div>
+                  </div>
 
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>ProFarmer Platform Margin (5%)</span>
-                  <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>₹{(financials.platformRevenue || 0).toLocaleString()}</span>
-                </div>
-                <div style={{ height: '7px', background: '#f1f5f9', borderRadius: '4px', overflow: 'hidden' }}>
-                  <div style={{ height: '100%', width: '5%', background: '#0f172a', borderRadius: '4px' }}></div>
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                      <span style={{ color: 'var(--text-secondary)' }}>Field Agents Commission ({agentCommPct}%)</span>
+                      <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>₹{(financials.agentCommissions || 0).toLocaleString()}</span>
+                    </div>
+                    <div style={{ height: '7px', background: '#f1f5f9', borderRadius: '4px', overflow: 'hidden' }}>
+                      <div style={{ height: '100%', width: `${agentCommPct}%`, background: '#f59e0b', borderRadius: '4px' }}></div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                      <span style={{ color: 'var(--text-secondary)' }}>ProFarmer Platform Margin ({platformMarginPct}% – {provCommPct}%)</span>
+                      <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>₹{(financials.platformRevenue || 0).toLocaleString()}</span>
+                    </div>
+                    <div style={{ height: '7px', background: '#f1f5f9', borderRadius: '4px', overflow: 'hidden' }}>
+                      <div style={{ height: '100%', width: `${Math.max(platformMarginPct, 2)}%`, background: '#0f172a', borderRadius: '4px' }}></div>
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
+            );
+          })()}
         </div>
       </div>
     </div>

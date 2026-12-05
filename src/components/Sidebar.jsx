@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   LayoutDashboard,
+  Shield,
   ShieldCheck,
   Users,
   UserCheck,
@@ -26,37 +27,48 @@ export const Sidebar = ({
   pendingPayoutCount = 0,
   pendingProvidersCount = 0,
   pendingServicesCount = 0,
+  openDisputesCount = 0,
   onOpenAdminProfile,
 }) => {
-  const { admin, logout } = useAuth();
+  const { admin, logout, hasPermission } = useAuth();
 
   const navItems = [
-    { id: 'dashboard', label: 'Dashboard & Operations', icon: LayoutDashboard },
-    { id: 'role_analytics', label: 'Role Analytics', icon: BarChart3 },
-    { id: 'live_map', label: 'Live Map & Radar', icon: Compass },
+    { id: 'dashboard', label: 'Dashboard & Operations', icon: LayoutDashboard, perm: 'dashboard' },
+    { id: 'role_analytics', label: 'Role Analytics', icon: BarChart3, perm: 'dashboard' },
+    { id: 'live_map', label: 'Live Map & Radar', icon: Compass, perm: 'dashboard' },
     {
       id: 'verification',
       label: 'Verification Queue',
       icon: ShieldCheck,
       badge: pendingQueueCount > 0 ? pendingQueueCount : null,
       badgeColor: 'danger',
+      perm: 'verification',
     },
-    { id: 'farmers', label: 'Farmer Management', icon: Users },
-    { id: 'agents', label: 'Field Agent Network', icon: Briefcase },
-    { id: 'referrals', label: 'Referral Analytics', icon: UserCheck },
+    { id: 'farmers', label: 'Farmer Management', icon: Users, perm: 'farmers' },
+    { id: 'agents', label: 'Field Agent Network', icon: Briefcase, perm: 'agents' },
+    { id: 'referrals', label: 'Referral Analytics', icon: UserCheck, perm: 'agents' },
     {
       id: 'providers',
       label: 'Service Provider Management',
       icon: Tractor,
       badge: pendingProvidersCount > 0 ? pendingProvidersCount : null,
       badgeColor: 'warning',
+      perm: 'providers',
     },
-    { id: 'bookings', label: 'Bookings & Dispatch', icon: CalendarCheck },
+    {
+      id: 'bookings',
+      label: 'Bookings & Dispatch',
+      icon: CalendarCheck,
+      badge: openDisputesCount > 0 ? openDisputesCount : null,
+      badgeColor: 'danger',
+      perm: 'bookings',
+    },
     {
       id: 'finance',
       label: 'Wallets & Payouts',
       icon: Wallet,
       badge: pendingPayoutCount > 0 ? pendingPayoutCount : null,
+      perm: 'finance',
     },
     {
       id: 'services',
@@ -64,12 +76,16 @@ export const Sidebar = ({
       icon: Layers,
       badge: pendingServicesCount > 0 ? pendingServicesCount : null,
       badgeColor: 'warning',
+      perm: 'catalog',
     },
-    { id: 'categories', label: 'Service Categories', icon: FolderTree },
-    { id: 'notifications', label: 'Push Notifications', icon: Bell },
-    { id: 'audit', label: 'Audit Logs', icon: ScrollText },
-    { id: 'settings', label: 'Global Settings', icon: Settings },
+    { id: 'categories', label: 'Service Categories', icon: FolderTree, perm: 'catalog' },
+    { id: 'notifications', label: 'Push Notifications', icon: Bell, perm: 'notifications' },
+    { id: 'staff', label: 'Staff & Access Roles', icon: Shield, perm: 'staff_management' },
+    { id: 'audit', label: 'Audit Logs', icon: ScrollText, perm: 'audit_logs' },
+    { id: 'settings', label: 'Global Settings', icon: Settings, perm: 'settings' },
   ];
+
+  const visibleNavItems = navItems.filter((item) => !item.perm || hasPermission(item.perm));
 
   return (
     <aside className="sidebar">
@@ -87,7 +103,7 @@ export const Sidebar = ({
 
       <div className="sidebar-nav">
         <div className="nav-section-title">Core Operations</div>
-        {navItems.map((item) => {
+        {visibleNavItems.map((item) => {
           const Icon = item.icon;
           const isActive = currentView === item.id;
           return (
@@ -126,7 +142,11 @@ export const Sidebar = ({
             <div className="user-name" title={admin?.name || 'Administrator'}>
               {admin?.name || 'Administrator'}
             </div>
-            <span className="user-role-badge">Super Admin</span>
+            <span className="user-role-badge">
+              {admin?.role === 'admin'
+                ? admin?.staffRoleTitle || 'Super Admin'
+                : admin?.staffRoleTitle || 'Staff Operator'}
+            </span>
           </div>
           <button
             onClick={(e) => {

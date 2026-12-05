@@ -17,6 +17,7 @@ import { CategoriesView } from './views/CategoriesView';
 import { NotificationsView } from './views/NotificationsView';
 import { ReferralsView } from './views/ReferralsView';
 import { RoleAnalyticsView } from './views/RoleAnalyticsView';
+import { StaffManagementView } from './views/StaffManagementView';
 import { AuditLogsView } from './views/AuditLogsView';
 import { SettingsView } from './views/SettingsView';
 import { LiveMapView } from './views/LiveMapView';
@@ -36,9 +37,29 @@ const VALID_VIEWS = new Set([
   'services',
   'categories',
   'notifications',
+  'staff',
   'audit',
   'settings',
 ]);
+
+const VIEW_PERMISSION_MAP = {
+  dashboard: 'dashboard',
+  role_analytics: 'dashboard',
+  live_map: 'dashboard',
+  verification: 'verification',
+  farmers: 'farmers',
+  agents: 'agents',
+  referrals: 'agents',
+  providers: 'providers',
+  bookings: 'bookings',
+  finance: 'finance',
+  services: 'catalog',
+  categories: 'catalog',
+  notifications: 'notifications',
+  staff: 'staff_management',
+  audit: 'audit_logs',
+  settings: 'settings',
+};
 
 const parseHashRoute = () => {
   const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
@@ -53,7 +74,7 @@ const parseHashRoute = () => {
 };
 
 const AdminApp = () => {
-  const { admin, loading } = useAuth();
+  const { admin, loading, hasPermission, refreshAuth } = useAuth();
   const [route, setRoute] = useState(parseHashRoute);
   const currentView = route.view;
   const [searchQuery, setSearchQuery] = useState('');
@@ -179,6 +200,14 @@ const AdminApp = () => {
     });
 
     socket.on('booking_updated', () => {
+      fetchAllData();
+    });
+
+    socket.on('booking_dispute_raised', () => {
+      fetchAllData();
+    });
+
+    socket.on('booking_dispute_updated', () => {
       fetchAllData();
     });
 
@@ -386,6 +415,19 @@ const AdminApp = () => {
     return <LoginView />;
   }
 
+  useEffect(() => {
+    if (!admin) return;
+    const reqPerm = VIEW_PERMISSION_MAP[currentView];
+    if (reqPerm && !hasPermission(reqPerm)) {
+      const firstAllowed = Object.entries(VIEW_PERMISSION_MAP).find(([, perm]) =>
+        hasPermission(perm)
+      );
+      if (firstAllowed && firstAllowed[0] !== currentView) {
+        navigateTo(`/${firstAllowed[0]}`);
+      }
+    }
+  }, [admin, currentView, hasPermission, navigateTo]);
+
   const getViewTitle = () => {
     switch (currentView) {
       case 'live_map':
@@ -414,6 +456,8 @@ const AdminApp = () => {
         return 'Service Categories & Taxonomy';
       case 'notifications':
         return 'Push Notification Dispatcher';
+      case 'staff':
+        return 'Console Staff & Role-Based Access Control';
       case 'audit':
         return 'Administrative Audit Trail';
       case 'settings':
@@ -429,6 +473,7 @@ const AdminApp = () => {
     (p) => p.kycStatus === 'pending' || p.status === 'pending_verification'
   ).length;
   const pendingServicesCount = services.filter((s) => s.approvalStatus === 'pending').length;
+  const openDisputesCount = bookings.filter((b) => b.dispute?.status === 'open').length;
 
   return (
     <div className="app-container">
@@ -442,6 +487,7 @@ const AdminApp = () => {
         pendingPayoutCount={pendingPayoutCount}
         pendingProvidersCount={pendingProvidersCount}
         pendingServicesCount={pendingServicesCount}
+        openDisputesCount={openDisputesCount}
         onOpenAdminProfile={() => setIsAdminProfileOpen(true)}
       />
 
@@ -456,6 +502,25 @@ const AdminApp = () => {
         />
 
         <main className="page-content">
+          {VIEW_PERMISSION_MAP[currentView] &&
+          !hasPermission(VIEW_PERMISSION_MAP[currentView]) ? (
+            <div
+              className="surface-card"
+              style={{
+                padding: '48px 32px',
+                textAlign: 'center',
+                maxWidth: '520px',
+                margin: '48px auto',
+              }}
+            >
+              <h3 style={{ margin: '0 0 8px 0', fontSize: '18px' }}>Access Restricted</h3>
+              <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '14px' }}>
+                Your staff role does not have permission to view this module. Contact a Super
+                Administrator to request additional access roles.
+              </p>
+            </div>
+          ) : (
+            <>
           {currentView === 'dashboard' && (
             <DashboardView
               data={dashboardData}
@@ -558,6 +623,7 @@ const AdminApp = () => {
 
           {currentView === 'finance' && (
             <FinanceView
+              bookings={bookings}
               payouts={payouts}
               transactions={transactions}
               commissions={commissions}
@@ -597,17 +663,35 @@ const AdminApp = () => {
           )}
 
           {currentView === 'notifications' && (
-            <NotificationsView />
+            <NotificationsView
+              farmers={farmers}
+              agents={agents}
+              providers={providers}
+              categories={categories}
+            />
+          )}
+
+          {currentView === 'staff' && (
+            <StaffManagementView
+              onViewOperatorLogs={(opId) => navigateTo(`/audit/operator/${opId}`)}
+              onRefreshAuditLogs={fetchAllData}
+            />
           )}
 
           {currentView === 'audit' && (
             <AuditLogsView
               logs={auditLogs}
+              initialOperatorId={
+                route.subAction === 'operator' && route.targetId ? route.targetId : 'all'
+              }
+              onClearOperatorFilter={() => navigateTo('/audit')}
             />
           )}
 
           {currentView === 'settings' && (
             <SettingsView />
+          )}
+            </>
           )}
         </main>
       </div>
@@ -615,7 +699,10 @@ const AdminApp = () => {
       <AdminProfileModal
         isOpen={isAdminProfileOpen}
         onClose={() => setIsAdminProfileOpen(false)}
-        onProfileUpdated={fetchAllData}
+        onProfileUpdated={() => {
+          refreshAuth?.();
+          fetchAllData();
+        }}
       />
     </div>
   );

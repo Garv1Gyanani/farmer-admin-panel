@@ -783,8 +783,97 @@ export const ServicesView = ({
                   </div>
                 </div>
 
-                {/* Provider Attached Supporting Documents */}
-                {Array.isArray(s.supportingDocuments) && s.supportingDocuments.length > 0 && (
+                {/* Per-Equipment Separate Documents */}
+                {Array.isArray(s.equipments) && s.equipments.length > 0 && (
+                  <div
+                    style={{
+                      backgroundColor: '#f0fdf4',
+                      border: '1px solid #bbf7d0',
+                      borderRadius: '10px',
+                      padding: '10px 12px',
+                      marginBottom: '12px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        color: '#166534',
+                        marginBottom: '8px',
+                      }}
+                    >
+                      <Tractor size={13} color="#15803d" />
+                      <span>Listed Equipments & Individual Documents ({s.equipments.length})</span>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      {s.equipments.map((eq, eqIdx) => {
+                        const eqDocUrl = resolveMediaUrl(eq.documentUrl);
+                        return (
+                          <div
+                            key={eq._id || eqIdx}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '8px',
+                              padding: '7px 9px',
+                              backgroundColor: '#ffffff',
+                              borderRadius: '7px',
+                              border: '1px solid #dcfce7',
+                            }}
+                          >
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                                {eqIdx + 1}. {eq.name}
+                              </div>
+                              <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                                Doc: {eq.documentTitle || 'Equipment Proof'}
+                              </div>
+                            </div>
+                            {eqDocUrl ? (
+                              <a
+                                href={eqDocUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  fontSize: '11.5px',
+                                  fontWeight: 700,
+                                  color: 'var(--primary)',
+                                  textDecoration: 'none',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                <ExternalLink size={12} />
+                                View Doc
+                              </a>
+                            ) : (
+                              <span style={{ fontSize: '11px', color: '#dc2626', fontWeight: 600 }}>Missing</span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Provider Attached Supporting Documents (Legacy / Extra) */}
+                {(() => {
+                  const equipmentDocUrls = new Set(
+                    (Array.isArray(s.equipments) ? s.equipments : [])
+                      .map((eq) => eq.documentUrl)
+                      .filter(Boolean)
+                  );
+                  const extraDocs = (Array.isArray(s.supportingDocuments) ? s.supportingDocuments : []).filter(
+                    (doc) => doc.fileUrl && !equipmentDocUrls.has(doc.fileUrl)
+                  );
+                  if (extraDocs.length === 0) return null;
+                  return (
                   <div
                     style={{
                       backgroundColor: '#f8fafc',
@@ -806,10 +895,10 @@ export const ServicesView = ({
                       }}
                     >
                       <FileText size={13} color="var(--primary)" />
-                      <span>Attached Service Documents ({s.supportingDocuments.length})</span>
+                      <span>Attached Service Documents ({extraDocs.length})</span>
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                      {s.supportingDocuments.map((doc, dIdx) => {
+                      {extraDocs.map((doc, dIdx) => {
                         const docUrl = resolveMediaUrl(doc.fileUrl);
                         return (
                           <div
@@ -852,7 +941,8 @@ export const ServicesView = ({
                       })}
                     </div>
                   </div>
-                )}
+                  );
+                })()}
 
                 {/* Provider Submission Approval Review Banner */}
                 {s.approvalStatus === 'pending' && (

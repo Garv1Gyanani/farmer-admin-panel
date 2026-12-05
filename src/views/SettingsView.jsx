@@ -13,8 +13,11 @@ import { apiFetch } from '../api';
 const DEFAULT_BOOKING_CONFIG = {
   bookingHoursOptions: [2, 4, 6, 8],
   extensionHoursOptions: [1, 2, 4],
-  collectPaymentBeforeService: false,
+  collectPaymentBeforeService: true,
   broadcastToAllProviders: false,
+  alternativeServiceCharge: 0,
+  providerCommissionPercent: 15,
+  agentCommissionPercent: 10,
   defaultTimeSlots: [
     '6:00 AM - 8:00 AM',
     '8:00 AM - 10:00 AM',
@@ -83,6 +86,23 @@ export const SettingsView = () => {
 
   const handleSaveBookingConfig = async (e) => {
     if (e) e.preventDefault();
+    const provComm = Number(bookingConfig.providerCommissionPercent ?? 15);
+    const agentComm = Number(bookingConfig.agentCommissionPercent ?? 10);
+    if (!Number.isFinite(provComm) || provComm < 0 || provComm > 100) {
+      setBookingCfgMsg({ type: 'error', text: 'Service provider commission must be between 0% and 100%.' });
+      return;
+    }
+    if (!Number.isFinite(agentComm) || agentComm < 0 || agentComm > 100) {
+      setBookingCfgMsg({ type: 'error', text: 'Field agent commission must be between 0% and 100%.' });
+      return;
+    }
+    if (agentComm > provComm) {
+      setBookingCfgMsg({
+        type: 'error',
+        text: `Agent referral commission (${agentComm}%) cannot exceed Service Provider platform commission (${provComm}%).`,
+      });
+      return;
+    }
     setSavingBookingCfg(true);
     setBookingCfgMsg(null);
     try {
@@ -269,37 +289,199 @@ export const SettingsView = () => {
               Decide whether farmers must pay upfront (Wallet / Razorpay) before a booking is dispatched, or can choose Pay After Service. Note: mid-service time extensions are always paid immediately.
             </div>
           </div>
-          <label
+          <div
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               padding: '12px',
               borderRadius: '8px',
-              backgroundColor: bookingConfig.collectPaymentBeforeService ? '#f0fdf4' : '#f8fafc',
-              border: `1px solid ${bookingConfig.collectPaymentBeforeService ? '#86efac' : 'var(--border-light)'}`,
-              cursor: 'pointer',
+              backgroundColor: '#f0fdf4',
+              border: '1px solid #86efac',
+              gap: '10px',
             }}
           >
             <div>
-              <div style={{ fontSize: '13px', fontWeight: 700, color: bookingConfig.collectPaymentBeforeService ? '#166534' : 'var(--text-primary)' }}>
-                Collect Payment Before Service
+              <div style={{ fontSize: '13px', fontWeight: 700, color: '#166534' }}>
+                100% Upfront Admin Escrow Policy
               </div>
-              <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
-                {bookingConfig.collectPaymentBeforeService
-                  ? 'ON — Advance payment required at booking checkout.'
-                  : 'OFF — Pay After Service is permitted at checkout.'}
+              <div style={{ fontSize: '11.5px', color: '#15803d' }}>
+                ENFORCED — Farmers pay the full amount before service. Funds stay locked in the Admin Escrow account and auto-refund on cancellation.
               </div>
             </div>
-            <input
-              type="checkbox"
-              checked={Boolean(bookingConfig.collectPaymentBeforeService)}
-              onChange={(e) => setBookingConfig({ ...bookingConfig, collectPaymentBeforeService: e.target.checked })}
-              style={{ accentColor: 'var(--primary)', width: '18px', height: '18px', flexShrink: 0 }}
-            />
-          </label>
+            <span
+              style={{
+                padding: '4px 10px',
+                borderRadius: '999px',
+                fontSize: '11px',
+                fontWeight: 800,
+                backgroundColor: '#dcfce7',
+                color: '#166534',
+                flexShrink: 0,
+              }}
+            >
+              ACTIVE
+            </span>
+          </div>
         </div>
       </div>
+
+      {/* 1B. Dynamic Commission & Revenue Split Configuration */}
+      {(() => {
+        const provComm = Math.min(100, Math.max(0, Number(bookingConfig.providerCommissionPercent ?? 15) || 0));
+        const provPayout = Math.max(0, Number((100 - provComm).toFixed(2)));
+        const agentComm = Math.min(100, Math.max(0, Number(bookingConfig.agentCommissionPercent ?? 10) || 0));
+        const netReferredMargin = Number((provComm - agentComm).toFixed(2));
+        const isInvalidSplit = agentComm > provComm;
+
+        return (
+          <div className="card" style={{ padding: '18px 20px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '6px' }}>
+              <div style={{ fontSize: '14px', fontWeight: 800, color: '#02200c', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                <Sliders size={16} color="var(--primary)" />
+                <span>Dynamic Commission & Payout Split (%)</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleSaveBookingConfig}
+                disabled={savingBookingCfg || isInvalidSplit}
+                className="btn btn-primary btn-sm"
+                style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+              >
+                <Save size={13} />
+                <span>{savingBookingCfg ? 'Saving...' : 'Save Commission Rates'}</span>
+              </button>
+            </div>
+            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '14px' }}>
+              Dynamically control the platform commission percentage charged on Service Provider bookings and Field Agent referral share across all new orders and service extensions.
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '14px', marginBottom: '14px' }}>
+              {/* Service Provider Commission (%) */}
+              <div style={{ backgroundColor: '#f0fdf4', padding: '14px', borderRadius: '10px', border: '1px solid #bbf7d0' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                  <span style={{ fontSize: '12.5px', fontWeight: 800, color: '#14532d' }}>
+                    Service Provider Commission (%)
+                  </span>
+                  <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#15803d', backgroundColor: '#dcfce7', padding: '2px 8px', borderRadius: '999px' }}>
+                    Provider Gets {provPayout}%
+                  </span>
+                </div>
+                <div style={{ fontSize: '11.5px', color: '#166534', marginBottom: '10px' }}>
+                  Platform commission deducted from booking value before settling provider payout.
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <input
+                    type="range"
+                    min="0"
+                    max="50"
+                    step="0.5"
+                    value={Math.min(50, provComm)}
+                    onChange={(e) => {
+                      const nextProv = Number(e.target.value);
+                      setBookingConfig((prev) => ({
+                        ...prev,
+                        providerCommissionPercent: nextProv,
+                        agentCommissionPercent: Math.min(Number(prev.agentCommissionPercent ?? 10), nextProv),
+                      }));
+                    }}
+                    style={{ flex: 1, accentColor: 'var(--primary)' }}
+                  />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.5"
+                      className="form-control"
+                      value={bookingConfig.providerCommissionPercent ?? 15}
+                      onChange={(e) =>
+                        setBookingConfig({
+                          ...bookingConfig,
+                          providerCommissionPercent: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                        })
+                      }
+                      style={{ width: '78px', height: '34px', fontWeight: 800, fontSize: '13.5px', textAlign: 'right' }}
+                    />
+                    <span style={{ fontWeight: 800, color: '#14532d' }}>%</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Field Agent Referral Commission (%) */}
+              <div style={{ backgroundColor: '#fffbeb', padding: '14px', borderRadius: '10px', border: '1px solid #fde68a' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                  <span style={{ fontSize: '12.5px', fontWeight: 800, color: '#78350f' }}>
+                    Field Agent Referral Commission (%)
+                  </span>
+                  <span style={{ fontSize: '11.5px', fontWeight: 700, color: isInvalidSplit ? '#dc2626' : '#92400e', backgroundColor: '#fef3c7', padding: '2px 8px', borderRadius: '999px' }}>
+                    Net Platform: {Math.max(0, netReferredMargin)}%
+                  </span>
+                </div>
+                <div style={{ fontSize: '11.5px', color: '#92400e', marginBottom: '10px' }}>
+                  Paid out of platform commission only when the farmer was onboarded by an agent.
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <input
+                    type="range"
+                    min="0"
+                    max={Math.max(1, provComm)}
+                    step="0.5"
+                    value={Math.min(provComm, agentComm)}
+                    onChange={(e) =>
+                      setBookingConfig({
+                        ...bookingConfig,
+                        agentCommissionPercent: Number(e.target.value),
+                      })
+                    }
+                    style={{ flex: 1, accentColor: '#d97706' }}
+                  />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.5"
+                      className="form-control"
+                      value={bookingConfig.agentCommissionPercent ?? 10}
+                      onChange={(e) =>
+                        setBookingConfig({
+                          ...bookingConfig,
+                          agentCommissionPercent: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                        })
+                      }
+                      style={{ width: '78px', height: '34px', fontWeight: 800, fontSize: '13.5px', textAlign: 'right' }}
+                    />
+                    <span style={{ fontWeight: 800, color: '#78350f' }}>%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {isInvalidSplit && (
+              <div style={{ marginBottom: '10px', padding: '8px 12px', borderRadius: '8px', backgroundColor: '#fef2f2', color: '#dc2626', fontSize: '12px', fontWeight: 700 }}>
+                Agent commission ({agentComm}%) cannot exceed Service Provider commission ({provComm}%). Lower agent % or raise provider commission %.
+              </div>
+            )}
+
+            {/* Live Visual Split Bar */}
+            <div style={{ backgroundColor: '#f8fafc', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--border-light)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', fontSize: '11.5px', fontWeight: 700, marginBottom: '6px' }}>
+                <span style={{ color: '#059669' }}>● Service Provider Payout: {provPayout}%</span>
+                <span style={{ color: '#d97706' }}>● Agent Referral (if referred): {agentComm}%</span>
+                <span style={{ color: '#0f172a' }}>
+                  ● ProFarmer Net Margin: {Math.max(0, netReferredMargin)}% (referred) / {provComm}% (direct)
+                </span>
+              </div>
+              <div style={{ display: 'flex', height: '10px', borderRadius: '999px', overflow: 'hidden', backgroundColor: '#e2e8f0' }}>
+                <div style={{ width: `${provPayout}%`, backgroundColor: '#10b981', transition: 'width 0.2s ease' }} />
+                <div style={{ width: `${Math.min(provComm, agentComm)}%`, backgroundColor: '#f59e0b', transition: 'width 0.2s ease' }} />
+                <div style={{ width: `${Math.max(0, netReferredMargin)}%`, backgroundColor: '#0f172a', transition: 'width 0.2s ease' }} />
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 2. Global Booking Hours, Extension Hours & Default Time Slots */}
       <div className="card" style={{ padding: '18px 20px' }}>
@@ -468,6 +650,41 @@ export const SettingsView = () => {
                 style={{ height: '32px' }}
               >
                 + Add
+              </button>
+            </div>
+          </div>
+
+          {/* Alternative Service Booking Charge (Machinery Breakdown Dispute) */}
+          <div style={{ backgroundColor: '#fffbeb', padding: '12px', borderRadius: '8px', border: '1px solid #fde68a' }}>
+            <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>
+              Alternative Service Booking Charge (₹)
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#b45309', marginBottom: '8px' }}>
+              Charged when a farmer requests a replacement provider after a machinery breakdown. Set to <strong>0</strong> for free replacement dispatch.
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontWeight: 800, color: '#92400e', fontSize: '14px' }}>₹</span>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                className="form-control"
+                value={bookingConfig.alternativeServiceCharge ?? 0}
+                onChange={(e) =>
+                  setBookingConfig({
+                    ...bookingConfig,
+                    alternativeServiceCharge: Math.max(0, Number(e.target.value) || 0),
+                  })
+                }
+                style={{ height: '34px', fontSize: '13px', maxWidth: '140px', fontWeight: 700 }}
+              />
+              <button
+                type="button"
+                onClick={() => setBookingConfig({ ...bookingConfig, alternativeServiceCharge: 0 })}
+                className="btn btn-secondary btn-sm"
+                style={{ height: '34px' }}
+              >
+                Reset ₹0
               </button>
             </div>
           </div>

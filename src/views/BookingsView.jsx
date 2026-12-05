@@ -19,9 +19,10 @@ import {
   Mail,
   Navigation,
   UserPlus,
+  AlertTriangle,
 } from 'lucide-react';
 import { Modal } from '../components/Modal';
-import { apiFetch, getAuthToken } from '../api';
+import { apiFetch, getAuthToken, resolveMediaUrl } from '../api';
 
 export const BookingsView = ({ bookings = [], providers = [], onRefreshData }) => {
   const [search, setSearch] = useState('');
@@ -33,6 +34,29 @@ export const BookingsView = ({ bookings = [], providers = [], onRefreshData }) =
   const [isAssigning, setIsAssigning] = useState(false);
   const [assignFeedback, setAssignFeedback] = useState('');
   const [liveTrackingInfo, setLiveTrackingInfo] = useState(null);
+  const [defaultAltCharge, setDefaultAltCharge] = useState(0);
+  const [defaultProviderCommPct, setDefaultProviderCommPct] = useState(15);
+  const [disputeTarget, setDisputeTarget] = useState(null);
+  const [disputeProviderId, setDisputeProviderId] = useState('');
+  const [disputeAltCharge, setDisputeAltCharge] = useState(0);
+  const [disputeAdminNotes, setDisputeAdminNotes] = useState('');
+  const [isResolvingDispute, setIsResolvingDispute] = useState(false);
+  const [disputeFeedback, setDisputeFeedback] = useState('');
+
+  useEffect(() => {
+    apiFetch('/api/admin/settings/booking-config')
+      .then((res) => {
+        if (res?.config) {
+          if (Number.isFinite(Number(res.config.alternativeServiceCharge))) {
+            setDefaultAltCharge(Math.max(0, Number(res.config.alternativeServiceCharge)));
+          }
+          if (Number.isFinite(Number(res.config.providerCommissionPercent))) {
+            setDefaultProviderCommPct(Math.min(100, Math.max(0, Number(res.config.providerCommissionPercent))));
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -54,6 +78,56 @@ export const BookingsView = ({ bookings = [], providers = [], onRefreshData }) =
     setAssignTarget(booking);
     setSelectedProviderId(booking.providerId?._id || '');
     setAssignFeedback('');
+  };
+
+  const openDisputeModal = (booking) => {
+    setDisputeTarget(booking);
+    setDisputeProviderId('');
+    const initialFee =
+      booking?.dispute?.quotedAlternativeCharge !== undefined &&
+      booking?.dispute?.quotedAlternativeCharge !== null
+        ? Number(booking.dispute.quotedAlternativeCharge)
+        : defaultAltCharge;
+    setDisputeAltCharge(Math.max(0, initialFee || 0));
+    setDisputeAdminNotes(booking?.dispute?.adminNotes || '');
+    setDisputeFeedback('');
+  };
+
+  const handleResolveDispute = async (actionType) => {
+    if (!disputeTarget) return;
+    if (actionType === 'reassign' && !disputeProviderId) {
+      setDisputeFeedback('Please select a replacement service provider first.');
+      return;
+    }
+    if (
+      actionType === 'cancel_booking' &&
+      !window.confirm(`Cancel & refund booking #${disputeTarget.bookingNumber}?`)
+    ) {
+      return;
+    }
+
+    setIsResolvingDispute(true);
+    setDisputeFeedback('');
+    try {
+      const res = await apiFetch(`/api/admin/bookings/${disputeTarget._id}/dispute`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          action: actionType,
+          providerId: actionType === 'reassign' ? disputeProviderId : undefined,
+          alternativeServiceCharge: actionType === 'reassign' ? Number(disputeAltCharge) || 0 : 0,
+          adminNotes: disputeAdminNotes,
+        }),
+      });
+      if (res?.booking && selectedBooking?._id === disputeTarget._id) {
+        setSelectedBooking(res.booking);
+      }
+      setDisputeTarget(null);
+      if (onRefreshData) await onRefreshData();
+    } catch (err) {
+      setDisputeFeedback(err.message || 'Failed to resolve dispute.');
+    } finally {
+      setIsResolvingDispute(false);
+    }
   };
 
   const handleAssignProvider = async () => {
@@ -115,19 +189,59 @@ export const BookingsView = ({ bookings = [], providers = [], onRefreshData }) =
     }
   };
 
+  const openDisputesCount = bookings.filter((b) => b.dispute?.status === 'open').length;
+
   const filteredBookings = bookings.filter((b) => {
     const matchesSearch =
       b.bookingNumber.toLowerCase().includes(search.toLowerCase()) ||
       (b.farmerId?.name && b.farmerId.name.toLowerCase().includes(search.toLowerCase())) ||
       (b.parcelDetails?.village && b.parcelDetails.village.toLowerCase().includes(search.toLowerCase()));
 
-    const matchesStatus = statusFilter === 'all' || b.status === statusFilter;
+    const matchesStatus =
+      statusFilter === 'all'
+        ? true
+        : statusFilter === 'disputes_open'
+        ? b.dispute?.status === 'open'
+        : b.status === statusFilter;
 
     return matchesSearch && matchesStatus;
   });
 
   return (
     <div>
+      {openDisputesCount > 0 && (
+        <div
+          style={{
+            marginBottom: '16px',
+            padding: '12px 18px',
+            borderRadius: '10px',
+            backgroundColor: '#fef2f2',
+            border: '1px solid #fecaca',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '12px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#991b1b', fontSize: '13.5px' }}>
+            <AlertTriangle size={18} color="#dc2626" />
+            <span>
+              <strong>{openDisputesCount} Machinery Breakdown {openDisputesCount === 1 ? 'Dispute' : 'Disputes'}</strong>{' '}
+              awaiting Admin review & replacement provider assignment.
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            style={{ backgroundColor: '#dc2626', borderColor: '#dc2626' }}
+            onClick={() => setStatusFilter(statusFilter === 'disputes_open' ? 'all' : 'disputes_open')}
+          >
+            {statusFilter === 'disputes_open' ? 'Show All Bookings' : `Filter Open Disputes (${openDisputesCount})`}
+          </button>
+        </div>
+      )}
+
       {/* Top Filter */}
       <div className="card" style={{ padding: '16px 20px', marginBottom: '18px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
@@ -150,6 +264,7 @@ export const BookingsView = ({ bookings = [], providers = [], onRefreshData }) =
               onChange={(e) => setStatusFilter(e.target.value)}
             >
               <option value="all">All Operations ({bookings.length})</option>
+              <option value="disputes_open">⚠️ Open Breakdown Disputes ({openDisputesCount})</option>
               <option value="pending_broadcast">Pending Dispatch Broadcast</option>
               <option value="assigned">Assigned / Accepted</option>
               <option value="in_progress">In Progress (Active Work)</option>
@@ -238,7 +353,39 @@ export const BookingsView = ({ bookings = [], providers = [], onRefreshData }) =
                     </span>
                   </td>
                   <td>
-                    <span className={`status-pill ${b.status}`}>{b.status.replace('_', ' ')}</span>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                      <span className={`status-pill ${b.status}`}>{b.status.replace('_', ' ')}</span>
+                      {b.dispute?.status === 'open' && (
+                        <span
+                          style={{
+                            fontSize: '10.5px',
+                            fontWeight: 800,
+                            padding: '2px 7px',
+                            borderRadius: '999px',
+                            backgroundColor: '#fef2f2',
+                            color: '#dc2626',
+                            border: '1px solid #fecaca',
+                          }}
+                        >
+                          ⚠️ Breakdown Dispute
+                        </span>
+                      )}
+                      {b.dispute?.status === 'reassigned' && (
+                        <span
+                          style={{
+                            fontSize: '10.5px',
+                            fontWeight: 700,
+                            padding: '2px 7px',
+                            borderRadius: '999px',
+                            backgroundColor: '#ecfdf5',
+                            color: '#047857',
+                            border: '1px solid #a7f3d0',
+                          }}
+                        >
+                          🔄 Alt Fleet Assigned
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td>
                     <div style={{ fontWeight: 800 }}>₹{b.pricing?.totalAmount?.toLocaleString()}</div>
@@ -257,7 +404,19 @@ export const BookingsView = ({ bookings = [], providers = [], onRefreshData }) =
                         <span>Details</span>
                       </button>
 
-                      {(b.status === 'pending_broadcast' || b.status === 'assigned') && (
+                      {b.dispute?.status === 'open' && (
+                        <button
+                          onClick={() => openDisputeModal(b)}
+                          className="btn btn-primary btn-sm"
+                          style={{ backgroundColor: '#dc2626', borderColor: '#dc2626' }}
+                          title="Review Machinery Breakdown Dispute & Assign Replacement Provider"
+                        >
+                          <AlertTriangle size={13} />
+                          <span>Review Dispute</span>
+                        </button>
+                      )}
+
+                      {(b.status === 'pending_broadcast' || b.status === 'assigned') && b.dispute?.status !== 'open' && (
                         <button
                           onClick={() => openAssignModal(b)}
                           className="btn btn-primary btn-sm"
@@ -390,6 +549,90 @@ export const BookingsView = ({ bookings = [], providers = [], onRefreshData }) =
                 </span>
               </div>
             </div>
+
+            {/* Machinery Breakdown Dispute Banner inside Dossier */}
+            {selectedBooking.dispute && selectedBooking.dispute.status !== 'none' && (
+              <div
+                style={{
+                  border: selectedBooking.dispute.status === 'open' ? '1.5px solid #fca5a5' : '1px solid #fde68a',
+                  backgroundColor: selectedBooking.dispute.status === 'open' ? '#fef2f2' : '#fffbeb',
+                  borderRadius: '10px',
+                  padding: '14px 16px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, fontSize: '13.5px', color: selectedBooking.dispute.status === 'open' ? '#991b1b' : '#92400e' }}>
+                    <AlertTriangle size={16} />
+                    <span>
+                      Machinery Breakdown Dispute — {selectedBooking.dispute.status.toUpperCase()}
+                    </span>
+                  </div>
+                  {selectedBooking.dispute.status === 'open' && (
+                    <button
+                      type="button"
+                      onClick={() => openDisputeModal(selectedBooking)}
+                      className="btn btn-primary btn-sm"
+                      style={{ backgroundColor: '#dc2626', borderColor: '#dc2626' }}
+                    >
+                      Review & Assign Replacement Provider
+                    </button>
+                  )}
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px', fontSize: '12.5px' }}>
+                  <div>
+                    <span style={{ color: 'var(--text-muted)' }}>Issue Reason:</span>{' '}
+                    <strong style={{ textTransform: 'capitalize' }}>
+                      {(selectedBooking.dispute.reason || 'machinery_breakdown').replace(/_/g, ' ')}
+                    </strong>
+                  </div>
+                  <div>
+                    <span style={{ color: 'var(--text-muted)' }}>Alternative Service Requested:</span>{' '}
+                    <strong>{selectedBooking.dispute.requestAlternativeService ? 'Yes' : 'No'}</strong>
+                  </div>
+                  <div>
+                    <span style={{ color: 'var(--text-muted)' }}>Alt Service Charge:</span>{' '}
+                    <strong>
+                      ₹
+                      {selectedBooking.dispute.status === 'reassigned'
+                        ? selectedBooking.dispute.appliedAlternativeCharge || 0
+                        : selectedBooking.dispute.quotedAlternativeCharge || 0}
+                    </strong>
+                  </div>
+                  {selectedBooking.dispute.previousProviderId?.name && (
+                    <div>
+                      <span style={{ color: 'var(--text-muted)' }}>Previous Provider:</span>{' '}
+                      <strong>{selectedBooking.dispute.previousProviderId.name}</strong>
+                    </div>
+                  )}
+                </div>
+
+                {selectedBooking.dispute.description && (
+                  <div style={{ marginTop: '8px', fontSize: '12.5px', color: 'var(--text-primary)' }}>
+                    <strong>Farmer Notes:</strong> {selectedBooking.dispute.description}
+                  </div>
+                )}
+
+                {selectedBooking.dispute.evidencePhotoUrl && (
+                  <div style={{ marginTop: '8px' }}>
+                    <a
+                      href={resolveMediaUrl(selectedBooking.dispute.evidencePhotoUrl)}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ fontSize: '12px', fontWeight: 700, color: 'var(--primary)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                    >
+                      <ExternalLink size={13} /> View Breakdown Photo Evidence
+                    </a>
+                  </div>
+                )}
+
+                {selectedBooking.dispute.adminNotes && (
+                  <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-secondary)' }}>
+                    <strong>Admin Notes:</strong> {selectedBooking.dispute.adminNotes}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Grid Section 1: Farmer & Farm Parcel Details */}
             <div
@@ -675,14 +918,32 @@ export const BookingsView = ({ bookings = [], providers = [], onRefreshData }) =
                     ₹{selectedBooking.pricing?.baseAmount?.toLocaleString() || selectedBooking.pricing?.totalAmount?.toLocaleString()}
                   </div>
                 </div>
+                {(() => {
+                  const appliedCommPct = Number.isFinite(Number(selectedBooking.pricing?.providerCommissionPercent))
+                    ? Number(selectedBooking.pricing.providerCommissionPercent)
+                    : defaultProviderCommPct;
+                  const appliedPayoutPct = Math.max(0, Number((100 - appliedCommPct).toFixed(2)));
+                  const fallbackPayout = Math.round(
+                    (selectedBooking.pricing?.totalAmount || 0) * (appliedPayoutPct / 100)
+                  );
+                  return (
+                    <div>
+                      <div style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+                        OPERATOR PAYOUT ({appliedPayoutPct}% • Comm {appliedCommPct}%)
+                      </div>
+                      <div style={{ fontWeight: 700, color: '#15803d' }}>
+                        ₹{(selectedBooking.pricing?.providerPayoutAmount ?? fallbackPayout).toLocaleString()}
+                      </div>
+                    </div>
+                  );
+                })()}
                 <div>
-                  <div style={{ color: 'var(--text-muted)', fontSize: '11px' }}>OPERATOR PAYOUT (85%)</div>
-                  <div style={{ fontWeight: 700, color: '#15803d' }}>
-                    ₹{selectedBooking.pricing?.providerPayoutAmount?.toLocaleString() || Math.round(selectedBooking.pricing?.totalAmount * 0.85).toLocaleString()}
+                  <div style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+                    AGENT COMMISSION
+                    {selectedBooking.agentId && Number(selectedBooking.pricing?.agentCommissionPercent) > 0
+                      ? ` (${selectedBooking.pricing.agentCommissionPercent}%)`
+                      : ''}
                   </div>
-                </div>
-                <div>
-                  <div style={{ color: 'var(--text-muted)', fontSize: '11px' }}>AGENT COMMISSION</div>
                   <div style={{ fontWeight: 700, color: selectedBooking.agentId ? '#b7791f' : '#6b7280' }}>
                     {selectedBooking.agentId
                       ? `₹${(selectedBooking.pricing?.agentCommissionAmount || 0).toLocaleString()}`
@@ -825,6 +1086,166 @@ export const BookingsView = ({ bookings = [], providers = [], onRefreshData }) =
             {assignFeedback && (
               <div style={{ color: '#dc2626', fontSize: '12.5px', fontWeight: 600 }}>
                 {assignFeedback}
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {/* Machinery Breakdown Dispute Review & Alternative Provider Dispatch Modal */}
+      {disputeTarget && (
+        <Modal
+          isOpen={Boolean(disputeTarget)}
+          onClose={() => !isResolvingDispute && setDisputeTarget(null)}
+          title={`Machinery Breakdown Dispute — ${disputeTarget.bookingNumber}`}
+          maxWidth="600px"
+          footer={
+            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', width: '100%' }}>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => setDisputeTarget(null)}
+                  className="btn btn-secondary"
+                  disabled={isResolvingDispute}
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleResolveDispute('resolve')}
+                  className="btn btn-secondary"
+                  disabled={isResolvingDispute}
+                  title="Keep current provider if machinery issue was fixed on site"
+                >
+                  Resolve (Keep Current Provider)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleResolveDispute('cancel_booking')}
+                  className="btn btn-secondary"
+                  disabled={isResolvingDispute}
+                  style={{ color: '#dc2626', borderColor: '#fecaca' }}
+                >
+                  Cancel & Refund
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleResolveDispute('reassign')}
+                className="btn btn-primary"
+                disabled={isResolvingDispute || !disputeProviderId}
+              >
+                {isResolvingDispute ? 'Assigning...' : 'Assign Alternative Provider'}
+              </button>
+            </div>
+          }
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div style={{ backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', padding: '12px' }}>
+              <div style={{ fontWeight: 800, fontSize: '13.5px', color: '#991b1b', marginBottom: '4px' }}>
+                Issue: {(disputeTarget.dispute?.reason || 'machinery_breakdown').replace(/_/g, ' ').toUpperCase()}
+              </div>
+              <div style={{ fontSize: '12.5px', color: '#7f1d1d' }}>
+                Farmer: <strong>{disputeTarget.farmerId?.name}</strong> ({disputeTarget.farmerId?.phone}) •{' '}
+                {disputeTarget.parcelDetails?.village || 'Farm'} •{' '}
+                {disputeTarget.serviceId?.title || 'Agri Service'}
+              </div>
+              <div style={{ fontSize: '12px', color: '#991b1b', marginTop: '4px' }}>
+                Broken-down Provider:{' '}
+                <strong>
+                  {disputeTarget.providerId?.name || 'Unassigned'}{' '}
+                  {disputeTarget.providerId?.phone ? `(${disputeTarget.providerId.phone})` : ''}
+                </strong>{' '}
+                • Alternative Service Requested:{' '}
+                <strong>{disputeTarget.dispute?.requestAlternativeService ? 'YES' : 'NO'}</strong>
+              </div>
+              {disputeTarget.dispute?.description && (
+                <div style={{ marginTop: '8px', padding: '8px 10px', backgroundColor: '#ffffff', borderRadius: '6px', fontSize: '12.5px', color: 'var(--text-primary)' }}>
+                  <strong>Farmer Statement:</strong> "{disputeTarget.dispute.description}"
+                </div>
+              )}
+              {disputeTarget.dispute?.evidencePhotoUrl && (
+                <div style={{ marginTop: '8px' }}>
+                  <a
+                    href={resolveMediaUrl(disputeTarget.dispute.evidencePhotoUrl)}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ fontSize: '12px', fontWeight: 700, color: '#dc2626', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    <ExternalLink size={13} /> Open Farmer Evidence Photo
+                  </a>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, marginBottom: '6px' }}>
+                Select Replacement Service Provider *
+              </label>
+              <select
+                className="form-control"
+                value={disputeProviderId}
+                onChange={(e) => setDisputeProviderId(e.target.value)}
+              >
+                <option value="">-- Choose an alternative fleet provider --</option>
+                {providers
+                  .filter((p) => {
+                    const uid = String(p._id || p.userId);
+                    const brokenId = String(disputeTarget.providerId?._id || disputeTarget.providerId || '');
+                    return uid !== brokenId;
+                  })
+                  .map((p) => {
+                    const uid = p._id || p.userId;
+                    const onlineLabel = p.isOnline ? '🟢 Online' : '⚫ Offline';
+                    const catLabel = p.primaryCategory || 'General';
+                    return (
+                      <option key={uid} value={uid}>
+                        {p.name} ({p.phone}) • {catLabel} • {onlineLabel}
+                      </option>
+                    );
+                  })}
+              </select>
+              <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '5px' }}>
+                Assigning a replacement fleet automatically generates a fresh Start OTP and notifies both the farmer and the new provider.
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '12px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, marginBottom: '6px' }}>
+                  Alt Service Charge (₹)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  className="form-control"
+                  value={disputeAltCharge}
+                  onChange={(e) => setDisputeAltCharge(Math.max(0, Number(e.target.value) || 0))}
+                />
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                  Default from Settings: ₹{defaultAltCharge}
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, marginBottom: '6px' }}>
+                  Admin Notes (sent to Farmer)
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="e.g. Replacement tractor dispatched at ₹0 extra charge"
+                  value={disputeAdminNotes}
+                  onChange={(e) => setDisputeAdminNotes(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {disputeFeedback && (
+              <div style={{ color: '#dc2626', fontSize: '12.5px', fontWeight: 600 }}>
+                {disputeFeedback}
               </div>
             )}
           </div>

@@ -132,7 +132,7 @@ export const AdminProfileModal = ({ isOpen, onClose, onProfileUpdated }) => {
                 <span style={{ fontSize: '18px', fontWeight: 800 }}>{profileData?.name || 'Administrator'}</span>
                 <span
                   style={{
-                    backgroundColor: '#15803d',
+                    backgroundColor: profileData?.role === 'staff' ? '#1d4ed8' : '#15803d',
                     color: '#ffffff',
                     fontSize: '11px',
                     fontWeight: 700,
@@ -140,11 +140,13 @@ export const AdminProfileModal = ({ isOpen, onClose, onProfileUpdated }) => {
                     borderRadius: '12px',
                   }}
                 >
-                  SUPER ADMIN
+                  {profileData?.role === 'staff' ? 'CONSOLE STAFF' : 'SUPER ADMIN'}
                 </span>
               </div>
               <div style={{ fontSize: '12.5px', color: '#c8eccb', marginTop: '2px' }}>
-                System-wide Root Administrative Authority • All Permissions Active
+                {profileData?.role === 'staff'
+                  ? `${profileData?.staffRoleTitle || 'Staff Operator'} • ${(profileData?.permissions || []).length} Assigned Module(s)`
+                  : 'System-wide Root Administrative Authority • All Permissions Active'}
               </div>
             </div>
           </div>
@@ -214,7 +216,11 @@ export const AdminProfileModal = ({ isOpen, onClose, onProfileUpdated }) => {
                 <input
                   type="text"
                   className="form-control"
-                  value="Super Administrator (Level 1 Root)"
+                  value={
+                    profileData?.role === 'staff'
+                      ? `${profileData?.staffRoleTitle || 'Staff Operator'} (Scoped RBAC)`
+                      : 'Super Administrator (Level 1 Root)'
+                  }
                   disabled
                   style={{ background: '#f1f5eb', color: '#727971' }}
                 />

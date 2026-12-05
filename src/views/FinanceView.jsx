@@ -276,6 +276,7 @@ const RazorpaySettingsPanel = () => {
 };
 
 export const FinanceView = ({
+  bookings = [],
   payouts = [],
   transactions = [],
   commissions = [],
@@ -302,6 +303,21 @@ export const FinanceView = ({
 
   const pendingPayouts = payouts.filter((p) => p.status === 'pending');
 
+  const escrowLockedBookings = bookings.filter((b) => b.payment?.status === 'escrow_locked');
+  const escrowLockedAmount = escrowLockedBookings.reduce(
+    (sum, b) => sum + (b.pricing?.totalAmount || 0),
+    0
+  );
+  const settledBookings = bookings.filter((b) => b.payment?.status === 'settled');
+  const settledAmount = settledBookings.reduce((sum, b) => sum + (b.pricing?.totalAmount || 0), 0);
+  const refundedBookings = bookings.filter(
+    (b) => b.payment?.status === 'refunded' || b.payment?.status === 'refund_pending'
+  );
+  const refundedAmount = refundedBookings.reduce(
+    (sum, b) => sum + (b.pricing?.totalAmount || 0),
+    0
+  );
+
   const handleApproveSubmit = async () => {
     if (!selectedPayout) return;
     await onProcessPayout(selectedPayout._id, 'approve', utrReference, adminNotes);
@@ -321,6 +337,54 @@ export const FinanceView = ({
 
   return (
     <div>
+      {/* Admin Account Escrow Vault Summary */}
+      <div className="kpi-grid" style={{ marginBottom: '20px' }}>
+        <div className="kpi-card">
+          <div className="kpi-card-header">
+            <span className="kpi-title">Escrow Locked (Admin Account)</span>
+            <div className="kpi-icon-wrap amber">
+              <ShieldCheck size={18} />
+            </div>
+          </div>
+          <div className="kpi-value">₹{escrowLockedAmount.toLocaleString('en-IN')}</div>
+          <div className="kpi-footer-metric">
+            <span className="kpi-pill amber">
+              {escrowLockedBookings.length} active bookings held until completion
+            </span>
+          </div>
+        </div>
+
+        <div className="kpi-card">
+          <div className="kpi-card-header">
+            <span className="kpi-title">Escrow Settled (Completed)</span>
+            <div className="kpi-icon-wrap forest">
+              <CheckCircle size={18} />
+            </div>
+          </div>
+          <div className="kpi-value">₹{settledAmount.toLocaleString('en-IN')}</div>
+          <div className="kpi-footer-metric">
+            <span className="kpi-pill forest">
+              {settledBookings.length} jobs settled to providers & agents
+            </span>
+          </div>
+        </div>
+
+        <div className="kpi-card">
+          <div className="kpi-card-header">
+            <span className="kpi-title">Refunded to Farmers (Cancelled)</span>
+            <div className="kpi-icon-wrap blue">
+              <ArrowDownLeft size={18} />
+            </div>
+          </div>
+          <div className="kpi-value">₹{refundedAmount.toLocaleString('en-IN')}</div>
+          <div className="kpi-footer-metric">
+            <span className="kpi-pill blue">
+              {refundedBookings.length} cancelled bookings refunded in full
+            </span>
+          </div>
+        </div>
+      </div>
+
       {/* Automated Commission Vesting Engine Card */}
       <div
         className="card"
