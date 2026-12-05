@@ -103,6 +103,19 @@ const AdminApp = () => {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
+  useEffect(() => {
+    if (loading || !admin) return;
+    const reqPerm = VIEW_PERMISSION_MAP[currentView];
+    if (reqPerm && !hasPermission(reqPerm)) {
+      const firstAllowed = Object.entries(VIEW_PERMISSION_MAP).find(([, perm]) =>
+        hasPermission(perm)
+      );
+      if (firstAllowed && firstAllowed[0] !== currentView) {
+        navigateTo(`/${firstAllowed[0]}`);
+      }
+    }
+  }, [loading, admin, currentView, hasPermission, navigateTo]);
+
   // System Data Stores
   const [dashboardData, setDashboardData] = useState(null);
   const [queueData, setQueueData] = useState(null);
@@ -414,19 +427,6 @@ const AdminApp = () => {
   if (!admin) {
     return <LoginView />;
   }
-
-  useEffect(() => {
-    if (!admin) return;
-    const reqPerm = VIEW_PERMISSION_MAP[currentView];
-    if (reqPerm && !hasPermission(reqPerm)) {
-      const firstAllowed = Object.entries(VIEW_PERMISSION_MAP).find(([, perm]) =>
-        hasPermission(perm)
-      );
-      if (firstAllowed && firstAllowed[0] !== currentView) {
-        navigateTo(`/${firstAllowed[0]}`);
-      }
-    }
-  }, [admin, currentView, hasPermission, navigateTo]);
 
   const getViewTitle = () => {
     switch (currentView) {
